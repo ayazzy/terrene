@@ -2,7 +2,7 @@
 
 `habitat_opportunity_screen_v1` ranks the fields of a holding for wetland or wet-grassland creation. It is a Terrene Reasoning module in `backend/habitat_screen.py`. It reads each field's saved assessment (overlay findings and environmental state) and never changes it, and it does not use or alter the wetland model.
 
-**Status:** draft rules for founder review. Thresholds below are product judgement, not calibrated science. Any change to them is a new module version.
+**Status:** the founder accepted these thresholds on 8 December 2026 as working assumptions, which may be adjusted later. They are product judgement, not calibrated science. Any change to them is a new module version.
 
 ## What it reports for each field
 
