@@ -17,6 +17,22 @@ RETAINED_MODULES = {
     'test_land_evidence.py',
     'test_land_evidence_persistence.py',
     'test_screening_context.py',
+    'test_site_reasoning_contract.py',
+}
+# Individual tests that read retained Oxford/Port Meadow verification records.
+RETAINED_TESTS = {
+    'test_infrastructure_map_scene.py': {
+        'test_oxford_scene_is_deterministic_wgs84_tenant_scoped_and_read_only',
+        'test_historical_pre_built_snapshot_has_explicit_unsupported_scene',
+        'test_presenter_rejects_snapshot_manifest_identity_mismatch',
+    },
+    'test_openmap_local.py': {
+        'test_retained_oxford_v3_content_identity_is_byte_stable',
+        'test_retained_oxford_height_results_link_all_five_real_buildings',
+    },
+    'test_oxford_operating_scene.py': {
+        'test_qa_projection_preserves_the_retained_oxford_record',
+    },
 }
 
 
@@ -30,6 +46,8 @@ def pytest_addoption(parser):
 def _requires_retained_data(item):
     name = item.path.name
     if name in RETAINED_MODULES:
+        return True
+    if item.originalname in RETAINED_TESTS.get(name, ()):
         return True
     if name == 'test_wetland_module_runs.py':
         return item.name != 'test_binding_contract_refuses_semantic_substitutions'
