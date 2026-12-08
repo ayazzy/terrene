@@ -1,9 +1,13 @@
-"""gain_site_change_check_v1: has a registered gain site visibly changed since registration?
+"""gain_site_change_check_v2: has a registered gain site visibly changed since its baseline?
 
 The check compares two retained Sentinel-2 captures of the same site, both from the
-growing season (May to September): one from the registration year and one from the
-latest season. It reports each site as on track (no large change seen), changed
-(visit it) or can't tell, always with reasons and unknowns. It flags sites for a
+growing season (May to September): a baseline from the first full growing season
+after registration, and the latest season. It reports each site as changed (visit
+it), on track (no large change seen), baseline recorded (first season captured,
+nothing to compare yet) or can't tell, always with reasons and unknowns.
+
+v1 used the registration-year season as the baseline, which predates the works for
+sites registered after the summer. Saved v1 results keep their own version label. It flags sites for a
 visit; it does not judge habitat condition and does not replace a visit.
 
 Thresholds are working assumptions, recorded in every result by version and
@@ -24,10 +28,11 @@ from shapely.ops import transform
 
 from backend.gain_register import footprint
 
-MODULE_VERSION = 'gain_site_change_check_v1'
+MODULE_VERSION = 'gain_site_change_check_v2'
 STATS_VERSION = 'sentinel2_site_season_stats_v1'
-STATUSES = ('changed', 'on_track', 'cant_tell')
-STATUS_LABELS = {'changed': 'Changed: visit', 'on_track': 'On track', 'cant_tell': "Can't tell"}
+STATUSES = ('changed', 'on_track', 'baseline_recorded', 'cant_tell')
+STATUS_LABELS = {'changed': 'Changed: visit', 'on_track': 'On track',
+                 'baseline_recorded': 'Baseline recorded', 'cant_tell': "Can't tell"}
 CLEAR_SCL = {4: 'vegetation', 5: 'not_vegetated', 6: 'water'}
 SEASON = ('05-01', '09-30')
 DEFAULT_CONFIG = {
@@ -40,6 +45,8 @@ DEFAULT_CONFIG = {
     'bare_rise': 0.3,
     'water_shift': 0.2,
     'max_capture_attempts': 4,
+    # Registered before this month: that year's growing season is the first full one after registration.
+    'baseline_before_month': 5,
 }
 
 
@@ -169,17 +176,21 @@ def check_site(site, baseline=None, latest=None, config=DEFAULT_CONFIG):
     if (site.get('area_ha') or 0) < config['min_area_ha']:
         reasons.append(f"The site is {site.get('area_ha')} ha, below the {config['min_area_ha']} ha that 10 m imagery can check reliably.")
         return done('cant_tell')
-    for label, capture in (('registration-year', baseline), ('latest', latest)):
+    same_season = bool(baseline and latest and baseline.get('observation_time') and latest.get('observation_time')
+                       and baseline['observation_time'][:4] == latest['observation_time'][:4])
+    checks = (('baseline', baseline),) if same_season else (('baseline', baseline), ('latest', latest))
+    for label, capture in checks:
         if not capture:
             reasons.append(f'No usable cloud-free {label} image was found in the growing season.')
             return done('cant_tell')
         if not _usable(capture.get('stats'), config):
-            share = capture.get('stats', {}).get('clear_fraction')
+            share = (capture.get('stats') or {}).get('clear_fraction')
             reasons.append(f"The {label} image is too cloudy over the site ({'unknown' if share is None else round(share*100)}% clear ground).")
             return done('cant_tell')
-    if baseline['observation_time'][:4] >= latest['observation_time'][:4]:
-        reasons.append('The site was registered this season, so there is no earlier season to compare with yet.')
-        return done('cant_tell')
+    if same_season:
+        year = int(baseline['observation_time'][:4])
+        reasons.append(f"Baseline recorded from the {year} growing season. The first comparison comes after the {year + 1} season.")
+        return done('baseline_recorded')
     b, l = baseline['stats'], latest['stats']
     if b.get('ndvi_median') is None or l.get('ndvi_median') is None:
         reasons.append('Too little clear land in one image to measure vegetation.')
@@ -217,9 +228,13 @@ def season_window(year):
     return {'mode': 'interval', 'start': f'{year}-{SEASON[0]}T00:00:00Z', 'end': f'{year}-{SEASON[1]}T23:59:59Z'}
 
 
-def baseline_year(site):
-    registered = site.get('registered') or site.get('works_start')
-    return int(registered[:4]) if registered else None
+def baseline_year(site, config=DEFAULT_CONFIG):
+    """The first full growing season after registration (works start if no registration date)."""
+    anchor = site.get('registered') or site.get('works_start')
+    if not anchor:
+        return None
+    year, month = int(anchor[:4]), int(anchor[5:7])
+    return year if month < config['baseline_before_month'] else year + 1
 
 
 def latest_season_year(today=None):
@@ -281,18 +296,25 @@ def run_council(org, snapshot_data, lpa, *, discover, acquire, read_artifact, to
     latest_year = latest_season_year(today)
     results = []
     for site in (s for s in snapshot_data['sites'] if s['lpa'] == lpa):
-        year = baseline_year(site)
+        year = baseline_year(site, config)
         geometry, _ = footprint(site)
-        if geometry is None or (site.get('area_ha') or 0) < config['min_area_ha'] or year is None:
-            results.append(check_site(site, None, None, config) if year else
-                           {**check_site(site, None, None, config), 'status': 'cant_tell',
-                            'reasons': ['The register gives no registration date to compare from.']})
+        if year is None:
+            results.append({**check_site(site, None, None, config), 'status': 'cant_tell',
+                            'reasons': ['The register gives no registration date to set a baseline from.']})
+            continue
+        if geometry is None or (site.get('area_ha') or 0) < config['min_area_ha']:
+            results.append(check_site(site, None, None, config))
+            continue
+        if year > latest_year:
+            results.append({**check_site(site, None, None, config), 'status': 'cant_tell', 'baseline_season': year,
+                            'reasons': [f'The first full growing season after registration is {year}, so Terrene will record the baseline then.']})
             continue
         kwargs = dict(discover=discover, acquire=acquire, read_artifact=read_artifact, config=config, chip=chip)
         baseline = capture_season(org, site, year, **kwargs)
         latest = capture_season(org, site, latest_year, **kwargs) if latest_year > year else baseline
         result = check_site(site, baseline, latest, config)
         result['captures'] = {'baseline': baseline, 'latest': latest}
+        result['baseline_season'] = year
         results.append(result)
     return {**summarise(results), 'lpa': lpa, 'latest_season': latest_year,
             'config': config, 'config_signature': config_signature(config),

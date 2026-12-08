@@ -25,7 +25,7 @@ See [Architecture](ARCHITECTURE.md), [Nature Intelligence](NATURE-INTELLIGENCE.m
 ## Implemented capabilities
 
 - Rate each field of a holding for nutrient-removal wetland (lead), riparian buffer and floodplain meadow through `land_opportunity_screen_v1`, and export a branded, printable Catchment Screen report. See [land opportunity screen](LAND-OPPORTUNITY-SCREEN-V1.md).
-- Read a biodiversity gain site register export and check each gain site of a council against two growing-season Sentinel-2 captures through `gain_site_change_check_v1` (changed / on track / can't tell), with a printable "state of your gain sites" report and a council platform at `/monitor` (site map, before-and-after images, timeline, visit outcomes, boundary uploads, exports and queued email alerts). See [gain-site monitor](GAIN-SITE-MONITOR-V1.md).
+- Read a biodiversity gain site register export and check each gain site of a council against two growing-season Sentinel-2 captures through `gain_site_change_check_v2` (changed / on track / baseline recorded / can't tell; baseline is the first full growing season after registration), with a printable "state of your gain sites" report and a council platform at `/monitor` (site map, before-and-after images, timeline, visit outcomes, boundary uploads, exports and queued email alerts). See [gain-site monitor](GAIN-SITE-MONITOR-V1.md).
 
 - Upload a holding of up to 200 fields as one GeoJSON FeatureCollection, screen every field in one batch, and read a ranked `habitat_opportunity_screen_v1` result with tiers, reasons and unknowns. See [habitat opportunity screen v1](HABITAT-OPPORTUNITY-SCREEN-V1.md).
 

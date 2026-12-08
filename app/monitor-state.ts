@@ -3,12 +3,14 @@
 export type MonitorStatus =
   | 'changed'
   | 'on_track'
+  | 'baseline_recorded'
   | 'cant_tell'
   | 'not_checked';
 
 export const STATUS_ORDER: MonitorStatus[] = [
   'changed',
   'on_track',
+  'baseline_recorded',
   'cant_tell',
   'not_checked',
 ];
@@ -26,6 +28,11 @@ export const STATUS_META: Record<
     label: 'On track',
     colour: '#1f7a5a',
     note: 'No large change seen from satellite. Not a condition assessment.',
+  },
+  baseline_recorded: {
+    label: 'Baseline recorded',
+    colour: '#5b7fa6',
+    note: 'First full season after registration captured. Compared from next season.',
   },
   cant_tell: {
     label: "Can't tell",

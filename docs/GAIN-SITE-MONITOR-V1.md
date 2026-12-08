@@ -1,7 +1,29 @@
-# Gain-site monitor v1
+# Gain-site monitor (v1, baseline rule revised in v2)
 
-Status: implemented 8 December 2026. Thresholds are working assumptions, to be
-tested with council ecologists.
+Status: v1 implemented 8 December 2026; `gain_site_change_check_v2` (baseline
+rule) the same evening. Thresholds are working assumptions, to be tested with
+council ecologists.
+
+## v2 baseline rule
+
+v1 compared the registration-year growing season with the latest one. For sites
+registered after the summer that "before" image predates the works, so habitat
+works themselves (for example cultivation before meadow sowing) could be flagged
+as change, and every site registered this year was "can't tell".
+
+v2 (`gain_site_change_check_v2`):
+
+- The **baseline is the first full growing season after registration**: the
+  registration year if registered before 1 May, otherwise the next year
+  (configurable as `baseline_before_month`). Works start is used only when there
+  is no registration date.
+- When the baseline season is the latest season, the site is **baseline recorded**:
+  its first image is captured and checked for cloud, and it is compared from the
+  next season. A cloudy baseline is still "can't tell".
+- When the baseline season has not happened yet, the site is "can't tell" and the
+  reason names the season when its baseline will be recorded.
+- Thresholds and every other rule are unchanged. Saved v1 runs keep their
+  `gain_site_change_check_v1` label and are not recomputed.
 
 ## Outcome
 
@@ -30,8 +52,9 @@ report is produced per council.
 
 ## Method: `gain_site_change_check_v1`
 
-1. Two seasons: the registration year and the latest complete growing season
-   (May to September; the latest season rolls over on 1 October).
+1. Two seasons: the baseline season (v2: first full growing season after
+   registration) and the latest complete growing season (May to September; the
+   latest season rolls over on 1 October).
 2. For each season, candidate scenes are discovered and tried in order of
    scene-wide cloud cover (a hint only), up to 4 captures. Every capture is
    retained by the existing Sentinel-2 acquisition service. The first capture with
@@ -47,7 +70,8 @@ report is produced per council.
 | Site area | < 0.5 ha | can't tell |
 | No boundary and no area, or no registration date | | can't tell |
 | Either season too cloudy | < 70% clear | can't tell |
-| Registered in the latest season | | can't tell (nothing earlier to compare) |
+| Baseline season is the latest season (v2) | | baseline recorded |
+| Baseline season not reached yet (v2) | | can't tell, names the baseline season |
 | Vegetation loss | NDVI median falls ≥ 0.2 and ends < 0.5 | changed |
 | Bare ground | bare share rises ≥ 30 points | changed |
 | Open water | water share falls or rises ≥ 20 points | changed |
@@ -60,8 +84,8 @@ Every result records the module version and a configuration signature.
 - 10 m imagery: no habitat condition, species or garden-scale gains.
 - Scrub encroachment and slow change are not detected in v1.
 - A flag is a reason to visit, not a finding of breach.
-- Sites registered after the growing season are compared against their
-  registration-year summer, which may predate the works.
+- The register has no registration date; the importer infers it from the BGS
+  reference, so the baseline season inherits that inference.
 
 ## Use
 

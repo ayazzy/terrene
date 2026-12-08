@@ -34,9 +34,9 @@ def seeded(org):
 
 def test_seeded_council_has_two_runs_timeline_visits_and_one_alert(seeded):
     view = monitor.overview(seeded, LPA)
-    assert view['counts'] == {'changed': 3, 'on_track': 8, 'cant_tell': 5, 'not_checked': 0}
+    assert view['counts'] == {'changed': 3, 'on_track': 5, 'baseline_recorded': 4, 'cant_tell': 4, 'not_checked': 0}
     detail = monitor.site_detail(seeded, 'BGS-99000002')
-    assert [t['status'] for t in detail['timeline']] == ['on_track', 'changed']
+    assert [t['status'] for t in detail['timeline']] == ['baseline_recorded', 'changed']
     assert detail['latest']['baseline']['image']['sha256'] != detail['latest']['latest']['image']['sha256']
     png = monitor.image(seeded, detail['latest']['latest']['image']['sha256'])
     assert png[:8] == b'\x89PNG\r\n\x1a\n'

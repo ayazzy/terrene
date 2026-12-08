@@ -20,8 +20,9 @@ def seed(org='local-development', today=None):
     today = today or date.today()
     core.init()
     rows, seasons = demo_register()
-    # Earlier seasons for the first run: sites registered in 2024 looked fine in 2025.
-    for ref, plan in seasons.items():
+    # The first run (2025 season) needs a 2025 image for sites whose baseline is 2024:
+    # they looked as they did at baseline.
+    for plan in seasons.values():
         if 2024 in plan and 2025 not in plan:
             plan[2025] = [{'ndvi': plan[2024][0].get('ndvi', 0.7) + 0.01, 'water': plan[2024][0].get('water', 0)}]
     monitor.import_register(org, json.dumps(rows), 'synthetic-register.json', retrieved='2026-12-08', source=SOURCE)

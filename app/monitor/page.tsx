@@ -467,7 +467,7 @@ function SitePanel({
           <div className={styles.pair}>
             <SiteImage
               sha={latest.baseline?.image?.sha256}
-              label={`Registration year · ${formatMonth(latest.baseline?.observation_time)}`}
+              label={`Baseline · ${formatMonth(latest.baseline?.observation_time)}`}
             />
             <SiteImage
               sha={latest.latest?.image?.sha256}
@@ -866,7 +866,9 @@ export default function MonitorPage() {
               All <b>{overview?.site_count ?? 0}</b>
             </button>
             {STATUS_ORDER.filter(
-              (s) => s !== 'not_checked' || overview?.counts.not_checked,
+              (s) =>
+                (s !== 'not_checked' && s !== 'baseline_recorded') ||
+                overview?.counts[s],
             ).map((s) => (
               <button
                 key={s}
@@ -914,8 +916,7 @@ export default function MonitorPage() {
                   </span>
                   {s.last_visit && (
                     <span className={styles.small}>
-                      {s.last_visit.visited} ·{' '}
-                      {s.last_visit.outcome_label}
+                      {s.last_visit.visited} · {s.last_visit.outcome_label}
                     </span>
                   )}
                 </button>
