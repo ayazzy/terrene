@@ -24,6 +24,8 @@ See [Architecture](ARCHITECTURE.md), [Nature Intelligence](NATURE-INTELLIGENCE.m
 
 ## Implemented capabilities
 
+- Rate each field of a holding for nutrient-removal wetland (lead), riparian buffer and floodplain meadow through `land_opportunity_screen_v1`, and export a branded, printable Catchment Screen report. See [land opportunity screen](LAND-OPPORTUNITY-SCREEN-V1.md).
+
 - Upload a holding of up to 200 fields as one GeoJSON FeatureCollection, screen every field in one batch, and read a ranked `habitat_opportunity_screen_v1` result with tiers, reasons and unknowns. See [habitat opportunity screen v1](HABITAT-OPPORTUNITY-SCREEN-V1.md).
 
 - Import reference overlays for a named region (`oxford-pilot` default, `wensum` for Norfolk) and pin, per source, the region import that covers each boundary. See [named import regions](DATA.md#named-import-regions).

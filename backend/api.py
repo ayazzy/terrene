@@ -169,6 +169,26 @@ def screen_holding_endpoint(id:str,org=Depends(organization)):
     with engine.connect() as c:
         h,fields,progress=holding_detail(c,owned(c,holdings,id,org),org)
     return {'holding_id':id,'holding_name':h['name'],'progress':progress,**screen_holding(fields)}
+def holding_opportunities(id,lens,org):
+    from backend.land_opportunities import screen_holding as screen_opportunities
+    with engine.connect() as c:
+        h,fields,progress=holding_detail(c,owned(c,holdings,id,org),org)
+    try:screen=screen_opportunities(fields,lens)
+    except ValueError as e:raise HTTPException(422,str(e))
+    sources={}
+    for f in fields:
+        for finding in ((f['assessment'] or {}).get('result') or {}).get('findings',[]):
+            sources.setdefault(finding.get('dataset_version'),{k:finding.get(k) for k in ('dataset','publisher','retrieved','dataset_version')})
+    return h,progress,screen,[v for k,v in sources.items() if k]
+@app.get('/api/holdings/{id}/opportunities')
+def holding_opportunities_endpoint(id:str,lens:str='nutrient_wetland',org=Depends(organization)):
+    h,progress,screen,sources=holding_opportunities(id,lens,org)
+    return {'holding_id':id,'holding_name':h['name'],'progress':progress,'sources':sources,**screen}
+@app.get('/api/holdings/{id}/report',response_class=HTMLResponse)
+def holding_report(id:str,lens:str='nutrient_wetland',org=Depends(organization)):
+    from backend.catchment_report import render
+    h,progress,screen,sources=holding_opportunities(id,lens,org)
+    return render(h['name'],screen,sources)
 @app.get('/api/sites/{id}/assessments')
 def history(id:str,org=Depends(organization)):
     with engine.connect() as c:

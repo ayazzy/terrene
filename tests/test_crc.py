@@ -377,3 +377,13 @@ def test_holdings_are_organization_scoped(client):
     assert client.get('/api/holdings/'+h['id']+'/screen').status_code==404
     assert client.post('/api/holdings/'+h['id']+'/assessments').status_code==404
     assert client.get('/api/holdings').json()==[]
+
+def test_holding_opportunities_and_report_endpoints(client):
+    source()
+    h=client.post('/api/holdings',json={'name':'Report holding','features':{'type':'FeatureCollection','features':[field(450000,'A'),field(450200,'B')]}}).json()
+    client.post('/api/holdings/'+h['id']+'/assessments');worker.once();worker.once()
+    o=client.get('/api/holdings/'+h['id']+'/opportunities').json()
+    assert o['module_version']=='land_opportunity_screen_v1' and o['lens']=='nutrient_wetland' and len(o['fields'])==2
+    assert o['sources'] and client.get('/api/holdings/'+h['id']+'/opportunities?lens=nope').status_code==422
+    page=client.get('/api/holdings/'+h['id']+'/report')
+    assert page.status_code==200 and 'Report holding' in page.text and 'ILLUSTRATIVE EXAMPLE' in page.text
