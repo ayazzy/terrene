@@ -1,5 +1,7 @@
 # Terrene
 
+[![CI](https://github.com/ayazzy/terrene/actions/workflows/ci.yml/badge.svg)](https://github.com/ayazzy/terrene/actions/workflows/ci.yml)
+
 **A computational model of land for screening sites in England.** Draw or upload a parcel boundary, and Terrene pulls the public geospatial evidence for it (terrain, surface elevation, rivers, land cover, satellite imagery, protected sites, priority habitats, weather), runs deterministic reasoning over it and reports what the land is, what it could become and how sure it is. Every finding carries its evidence, lineage and missing inputs. When data is absent, Terrene says *insufficient data* instead of guessing.
 
 The first reasoning module is wetland-restoration potential. The platform underneath (evidence acquisition, versioned site models, reproducible assessment runs) is built to be general.

@@ -23,6 +23,7 @@ from backend.priority_habitats import (
     LIMITATIONS,
     SCHEMA_VERSION,
     SERVICE_URL,
+    _bounded_area_ha,
     normalize_properties,
     summarize_intersections,
     validate_service_metadata,
@@ -385,3 +386,27 @@ def test_analyze_resolves_stored_phi_attributes_on_supported_database(snapshot_d
     assert finding['priority_habitats']['source_features'][0]['additional_habitat_codes'] == ['PONDS']
     # PHI is native evidence and never enters the legacy wetland EarthState.
     assert result['environmental_state']['raw'] == []
+
+
+def test_whole_parcel_overlay_noise_is_bounded_and_projects():
+    """A feature that fully covers the parcel can measure a few ULPs larger.
+
+    Regression for the union overlap 1.0000000000000147 that
+    PriorityHabitatMeasurement rejected on Python 3.14 / current GEOS.
+    """
+    parcel_area_ha = 1.0
+    assert _bounded_area_ha(0.25, parcel_area_ha) == 0.25
+    assert _bounded_area_ha(parcel_area_ha, parcel_area_ha) == parcel_area_ha
+    assert _bounded_area_ha(1.0000000000000147, parcel_area_ha) == parcel_area_ha
+    with pytest.raises(ValueError, match='beyond tolerance'):
+        _bounded_area_ha(1.001, parcel_area_ha)
+
+    parcel = source_polygon(450000, 210000, 450100, 210100)
+    covering = feature(1, 'PHID-COVER', source_polygon(449990, 209990, 450110, 210110),
+                       [('LMEAD', 'Lowland meadows')])
+    summary = summarize_intersections(parcel, [covering], FORWARD, BACKWARD)
+    union = summary['any_main_priority_habitat']
+    assert union['overlap_fraction'] <= 1
+    assert union['mapped_intersection_area_ha'] <= union['parcel_area_ha']
+    assert summary['habitats'][0]['overlap_fraction'] <= 1
+    assert summary['source_features'][0]['intersection_fraction_of_parcel'] <= 1
