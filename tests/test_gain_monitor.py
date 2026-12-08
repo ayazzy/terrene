@@ -137,3 +137,15 @@ def test_demo_council_run_and_report():
     assert 'ILLUSTRATIVE EXAMPLE' in page and 'State of your gain sites' in page
     assert 'gain_site_change_check_v2' in page and 'Baseline recorded' in page and summary['config_signature'] in page
     assert page.count('BGS-99000') == 16
+
+
+def test_early_warning_is_a_note_not_a_status():
+    pre, base = capture(2025, {'ndvi': 0.74}), capture(2026, {'ndvi': 0.2, 'bare': 0.6})
+    note = gain_monitor.early_warning(pre, base)
+    assert note['version'] == 'pre_baseline_change_note_v1' and 'vegetation_loss' in note['signals']
+    assert gain_monitor.early_warning(pre, capture(2026, {'ndvi': 0.75})) is None
+    assert gain_monitor.early_warning(None, base) is None
+    summary = build()
+    flagged = [r for r in summary['results'] if r.get('early_warning')]
+    assert [r['reference'] for r in flagged] == ['BGS-99000013'] and flagged[0]['status'] == 'baseline_recorded'
+    assert 'Early warning' in gain_report.render(summary, synthetic=True)

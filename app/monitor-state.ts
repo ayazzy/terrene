@@ -46,6 +46,13 @@ export const STATUS_META: Record<
   },
 };
 
+export type EarlyWarning = {
+  from: string;
+  to: string;
+  reasons: string[];
+  note: string;
+};
+
 export type SiteProperties = {
   reference: string;
   lpa: string;
@@ -55,6 +62,7 @@ export type SiteProperties = {
   status_label: string;
   reasons: string[];
   footprint_precision: string;
+  early_warning?: EarlyWarning | null;
   last_visit: {
     visited: string;
     outcome: string;

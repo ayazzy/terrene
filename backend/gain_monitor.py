@@ -195,6 +195,17 @@ def check_site(site, baseline=None, latest=None, config=DEFAULT_CONFIG):
     if b.get('ndvi_median') is None or l.get('ndvi_median') is None:
         reasons.append('Too little clear land in one image to measure vegetation.')
         return done('cant_tell')
+    found, found_reasons = change_signals(b, l, config)
+    signals.extend(found); reasons.extend(found_reasons)
+    if signals:
+        return done('changed')
+    reasons.append('No large change in vegetation, bare ground or open water.')
+    return done('on_track')
+
+
+def change_signals(b, l, config=DEFAULT_CONFIG):
+    """Change signals between two usable season stats: (signals, reasons)."""
+    signals, reasons = [], []
     drop = b['ndvi_median'] - l['ndvi_median']
     if drop >= config['ndvi_drop'] and l['ndvi_median'] < config['ndvi_low']:
         signals.append('vegetation_loss')
@@ -209,10 +220,32 @@ def check_site(site, baseline=None, latest=None, config=DEFAULT_CONFIG):
     elif shift >= config['water_shift']:
         signals.append('water_gain')
         reasons.append(f"Open water rose from {round(b['water_share']*100)}% to {round(l['water_share']*100)}% of the clear site.")
-    if signals:
-        return done('changed')
-    reasons.append('No large change in vegetation, bare ground or open water.')
-    return done('on_track')
+    return signals, reasons
+
+
+EARLY_WARNING_VERSION = 'pre_baseline_change_note_v1'
+
+
+def early_warning(pre, after, config=DEFAULT_CONFIG):
+    """A note, never a status: large change between the registration-year season and a later one.
+
+    For sites registered after the growing season, the registration-year image
+    predates the obligation and often the works, so a drop may be the habitat works
+    themselves rather than damage. It is shown so it is not hidden until the next
+    comparison.
+    """
+    if not (pre and after and _usable(pre.get('stats'), config) and _usable(after.get('stats'), config)):
+        return None
+    b, l = pre['stats'], after['stats']
+    if b.get('ndvi_median') is None or l.get('ndvi_median') is None:
+        return None
+    signals, reasons = change_signals(b, l, config)
+    if not signals:
+        return None
+    return {'version': EARLY_WARNING_VERSION, 'from': pre['observation_time'], 'to': after['observation_time'],
+            'scene_ids': [pre['scene_id'], after['scene_id']], 'signals': signals, 'reasons': reasons,
+            'note': ('Change between the registration-year image and a later one. That image predates the baseline, '
+                     'so this may be the habitat works themselves. Worth a look; not counted as changed.')}
 
 
 def summarise(results):
@@ -314,6 +347,14 @@ def run_council(org, snapshot_data, lpa, *, discover, acquire, read_artifact, to
         latest = capture_season(org, site, latest_year, **kwargs) if latest_year > year else baseline
         result = check_site(site, baseline, latest, config)
         result['captures'] = {'baseline': baseline, 'latest': latest}
+        anchor_year = int((site.get('registered') or site.get('works_start'))[:4])
+        if anchor_year < year:
+            pre = capture_season(org, site, anchor_year, **kwargs)
+            after = latest if (latest_year > year and latest and latest.get('usable')) else baseline
+            note = early_warning(pre, after, config)
+            result['captures']['pre_baseline'] = pre
+            if note:
+                result['early_warning'] = note
         result['baseline_season'] = year
         results.append(result)
     return {**summarise(results), 'lpa': lpa, 'latest_season': latest_year,

@@ -227,6 +227,7 @@ def _feature(site, result, last_visit):
                            'status_label': gain_monitor.STATUS_LABELS.get(status, 'Not checked yet'),
                            'reasons': result['reasons'] if result else [],
                            'signals': result['signals'] if result else [],
+                           'early_warning': (result or {}).get('early_warning'),
                            'footprint_precision': precision, 'boundary_version': site.get('boundary_version'),
                            'baseline_date': ((result or {}).get('baseline') or {}).get('observation_time'),
                            'latest_date': ((result or {}).get('latest') or {}).get('observation_time'),
@@ -279,13 +280,13 @@ def export_csv(org, lpa):
     out = io.StringIO()
     writer = csv.writer(out)
     writer.writerow(['reference', 'lpa', 'area_ha', 'registered', 'status', 'reasons', 'baseline_image', 'latest_image',
-                     'footprint', 'last_visit', 'last_visit_outcome', 'latitude', 'longitude'])
+                     'footprint', 'last_visit', 'last_visit_outcome', 'early_warning', 'latitude', 'longitude'])
     for f in view['sites']['features']:
         p = f['properties']
         writer.writerow([p['reference'], p['lpa'], p['area_ha'], p['registered'], p['status_label'], ' '.join(p['reasons']),
                          (p['baseline_date'] or '')[:10], (p['latest_date'] or '')[:10], p['footprint_precision'],
                          (p['last_visit'] or {}).get('visited', ''), (p['last_visit'] or {}).get('outcome_label', ''),
-                         p['latitude'], p['longitude']])
+                         ' '.join((p['early_warning'] or {}).get('reasons', [])), p['latitude'], p['longitude']])
     return out.getvalue()
 
 

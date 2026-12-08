@@ -24,6 +24,12 @@ v2 (`gain_site_change_check_v2`):
   reason names the season when its baseline will be recorded.
 - Thresholds and every other rule are unchanged. Saved v1 runs keep their
   `gain_site_change_check_v1` label and are not recomputed.
+- **Early warning note** (`pre_baseline_change_note_v1`): for sites whose baseline is
+  later than their registration year, Terrene also compares the registration-year
+  season with the baseline (or the latest season once it is later). Large change
+  there is shown as an "early warning" on the site, in the report and in the CSV.
+  It never changes the status: that image predates the baseline, so the change
+  may be the habitat works themselves.
 
 ## Outcome
 

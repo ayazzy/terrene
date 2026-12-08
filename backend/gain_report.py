@@ -36,6 +36,14 @@ def _ndvi(capture):
     return None if stats.get('ndvi_median') is None else f"{stats['ndvi_median']:.2f}"
 
 
+def _early(result):
+    note = result.get('early_warning')
+    if not note:
+        return ''
+    return (f'<div class="early"><b>Early warning</b> ({_month(note["from"])} → {_month(note["to"])}): '
+            f'{esc(" ".join(note["reasons"]))} <span class="muted">{esc(note["note"])}</span></div>')
+
+
 def _month(value):
     return datetime.strptime(value[:10], '%Y-%m-%d').strftime('%b %Y')
 
@@ -59,7 +67,7 @@ def render(summary, generated=None, synthetic=False):
             approx = '' if r['footprint_precision'] == 'mapped_boundary' or all_approx else ' <span class="tag" title="Checked a circle of the registered area around the registered point">approx. area</span>'
             rows += (f'<tr><td><b>{esc(r["reference"])}</b>{approx}<div class=muted>{esc(r.get("registered") or "date unknown")}</div></td>'
                      f'<td class="num">{"" if r.get("area_ha") is None else r["area_ha"]}</td>'
-                     f'<td>{compared}</td><td>{"".join("<div>" + esc(x) + "</div>" for x in r["reasons"])}</td></tr>')
+                     f'<td>{compared}</td><td>{"".join("<div>" + esc(x) + "</div>" for x in r["reasons"])}{_early(r)}</td></tr>')
         groups += (f'<h2><span class="dot" style="background:{COLOURS[status]}"></span>{STATUS_LABELS[status]} '
                    f'<small>{len(sites)}</small></h2><p class="muted">{GROUP_NOTES[status]}</p>'
                    f'<table><thead><tr><th>Site</th><th class="num">ha</th><th>Compared</th><th>What we saw</th></tr></thead>'
@@ -93,6 +101,7 @@ td.num, th.num {{ text-align:right; font-variant-numeric: tabular-nums; }}
 .box {{ border:1px solid var(--line); border-radius:8px; background:#fff; padding:10px 14px; margin-top:16px; }}
 .box ul {{ margin: 4px 0; padding-left: 18px; }}
 .banner {{ background:#fff4d6; border:1px solid #e3c66b; padding:9px 12px; border-radius:6px; font-weight:600; margin-bottom: 12px; }}
+.early {{ margin-top:4px; padding:4px 7px; background:#fff4d6; border-left:3px solid #e3a33b; border-radius:3px; }}
 .stamp {{ font-size: 11px; color: var(--muted); margin-top: 10px; }}
 @media print {{ body {{ background:#fff }} main {{ padding:0 }} tr {{ break-inside: avoid; }} h2 {{ break-after: avoid; }} }}
 </style></head><body><main>
