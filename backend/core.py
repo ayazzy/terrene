@@ -36,6 +36,7 @@ geographic_acquisition_attempts=Table(
 )
 sites=Table('sites',meta,Column('id',String,primary_key=True),Column('org',String,index=True,nullable=False),Column('name',String),Column('notes',Text),Column('status',String),Column('version',Integer),Column('geometry',JSON),Column('created',String))
 assessments=Table('assessments',meta,Column('id',String,primary_key=True),Column('org',String,index=True),Column('site_id',String,index=True),Column('version',Integer),Column('geometry',JSON),Column('site_name',String),Column('state',String),Column('attempts',Integer),Column('lease',Float),Column('token',String),Column('error',Text),Column('result',JSON),Column('created',String),Column('dataset_ids',JSON),Column('dedupe',String,unique=True),Column('model_spec',JSON))
+holdings=Table('holdings',meta,Column('id',String,primary_key=True),Column('org',String,index=True,nullable=False),Column('name',String,nullable=False),Column('notes',Text),Column('site_ids',JSON,nullable=False),Column('created',String,nullable=False))
 datasets=Table('datasets',meta,Column('id',String,primary_key=True),Column('key',String,index=True),Column('state',String),Column('retrieved',String),Column('metadata',JSON))
 features=Table('features',meta,Column('id',String,primary_key=True),Column('dataset_id',String,index=True),Column('geometry',JSON),Column('properties',JSON),Column('minx',Float),Column('miny',Float),Column('maxx',Float),Column('maxy',Float))
 Index('feature_bounds',features.c.dataset_id,features.c.minx,features.c.maxx,features.c.miny,features.c.maxy)
@@ -383,7 +384,7 @@ def boundary(value):
                 if len(p)!=2 or not all(isinstance(v,(int,float)) for v in p): raise ValueError('Use two-dimensional longitude/latitude coordinates.')
     g=shape(value)
     if g.is_empty or not g.is_valid: raise ValueError('Invalid boundary: '+explain_validity(g))
-    if not box(-6.5,49.8,2,56).covers(g): raise ValueError('Boundary must use longitude/latitude in England. This pilot only has Oxfordshire-area data.')
+    if not box(-6.5,49.8,2,56).covers(g): raise ValueError('Boundary must use longitude/latitude in England. Reference data is imported by region, so sites outside an imported region report unknown coverage.')
     area=transform(forward,g).area/10000
     if area<=0 or area>100000: raise ValueError('Site must have positive area and be smaller than 100,000 hectares.')
     return mapping(g)

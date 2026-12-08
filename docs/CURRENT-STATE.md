@@ -24,6 +24,8 @@ See [Architecture](ARCHITECTURE.md), [Nature Intelligence](NATURE-INTELLIGENCE.m
 
 ## Implemented capabilities
 
+- Upload a holding of up to 200 fields as one GeoJSON FeatureCollection, screen every field in one batch, and read a ranked `habitat_opportunity_screen_v1` result with tiers, reasons and unknowns. See [habitat opportunity screen v1](HABITAT-OPPORTUNITY-SCREEN-V1.md).
+
 - Import reference overlays for a named region (`oxford-pilot` default, `wensum` for Norfolk) and pin, per source, the region import that covers each boundary. See [named import regions](DATA.md#named-import-regions).
 
 - Select one retained EA DTM capture in the operating map’s Layers panel, search the current view or all retained terrain, show/hide/remove it and intentionally fit its extent. The verified preview includes an elevation legend, attribution, exact provenance and explicit missingness separately from the saved assessment. Desktop and narrow-screen Oxford QA passed. See [terrain map layer](TERRAIN-MAP-LAYER.md) and [terrain preview contract](TERRAIN-PREVIEW-CONTRACT.md).

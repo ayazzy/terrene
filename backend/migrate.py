@@ -13,6 +13,7 @@ if __name__=='__main__':
                 'project_evidence_bundles', 'project_evidence_claims',
                 'project_evidence_sources', 'project_intelligence_runs',
                 'geographic_acquisitions', 'geographic_acquisition_attempts',
+                'holdings',
             ]:
                 c.execute(text(f'ALTER TABLE {table} ENABLE ROW LEVEL SECURITY'))
                 # Browser roles get no direct table privileges: all mutations/downloads use authenticated API.

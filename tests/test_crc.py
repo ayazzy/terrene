@@ -23,7 +23,7 @@ def setup():
                   project_evidence_bundles,project_subjects,
                   land_evidence_snapshot_origins,
                   land_evidence_snapshot_links,land_evidence_snapshot_members,
-                  land_evidence_snapshots,sites,assessments,features,datasets]:
+                  land_evidence_snapshots,holdings,sites,assessments,features,datasets]:
             c.execute(delete(t))
     app.dependency_overrides.clear()
     yield
@@ -340,3 +340,40 @@ def test_region_without_pinned_openmap_tile_refuses_built_world():
     from backend import import_data
     with pytest.raises(ValueError,match='OpenMap Local'):import_data.run(['built_world'],region='wensum')
     with pytest.raises(ValueError,match='Unknown import region'):import_data.run(['sssi'],region='atlantis')
+
+
+# --- Holdings ---------------------------------------------------------------
+
+def field(x,name):
+    return {'type':'Feature','properties':{'name':name},'geometry':mapping(transform(backward,box(x,210000,x+100,210100)))}
+
+def test_holding_upload_creates_one_site_per_field_and_screens_in_one_batch(client):
+    source()  # synthetic overlay covering the first field only
+    fc={'type':'FeatureCollection','features':[field(450000,'North meadow'),field(450200,'Long field'),{'type':'Feature','properties':{},'geometry':field(450400,'x')['geometry']}]}
+    h=client.post('/api/holdings',json={'name':'Test holding','features':fc});assert h.status_code==200,h.text;h=h.json()
+    assert len(h['site_ids'])==3
+    detail=client.get('/api/holdings/'+h['id']).json()
+    assert [f['site']['name'] for f in detail['fields']]==['North meadow','Long field','Field 3']
+    assert detail['progress']=={'fields':3,'finished':0,'by_state':{'not_screened':3}}
+    batch=client.post('/api/holdings/'+h['id']+'/assessments').json();assert batch['submitted']==3
+    again=client.post('/api/holdings/'+h['id']+'/assessments').json();assert again['assessment_ids']==batch['assessment_ids']
+    for _ in range(3):worker.once()
+    detail=client.get('/api/holdings/'+h['id']).json();assert detail['progress']['finished']==3
+    screen=client.get('/api/holdings/'+h['id']+'/screen').json()
+    assert screen['module_version']=='habitat_opportunity_screen_v1' and len(screen['fields'])==3
+    assert all(f['tier']=='insufficient_evidence' for f in screen['fields'])
+    assert screen['fields'][0]['unknowns']
+
+def test_invalid_field_rejects_the_whole_holding(client):
+    bad={'type':'Feature','properties':{'name':'Broken'},'geometry':{'type':'Polygon','coordinates':[[[-1.3,51.7],[-1.2,51.8],[-1.3,51.8],[-1.2,51.7],[-1.3,51.7]]]}}
+    r=client.post('/api/holdings',json={'name':'Bad','features':{'type':'FeatureCollection','features':[field(450000,'Good'),bad]}})
+    assert r.status_code==422 and r.json()['detail']['errors'][0]['name']=='Broken'
+    assert client.get('/api/sites').json()==[] and client.get('/api/holdings').json()==[]
+
+def test_holdings_are_organization_scoped(client):
+    h=client.post('/api/holdings',json={'name':'Mine','features':{'type':'FeatureCollection','features':[field(450000,'A')]}}).json()
+    app.dependency_overrides[organization]=lambda:'other-org'
+    assert client.get('/api/holdings/'+h['id']).status_code==404
+    assert client.get('/api/holdings/'+h['id']+'/screen').status_code==404
+    assert client.post('/api/holdings/'+h['id']+'/assessments').status_code==404
+    assert client.get('/api/holdings').json()==[]
