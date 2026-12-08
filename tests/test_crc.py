@@ -23,7 +23,7 @@ def setup():
                   project_evidence_bundles,project_subjects,
                   land_evidence_snapshot_origins,
                   land_evidence_snapshot_links,land_evidence_snapshot_members,
-                  land_evidence_snapshots,sites,assessments,features,datasets]:
+                  land_evidence_snapshots,holdings,sites,assessments,features,datasets]:
             c.execute(delete(t))
     app.dependency_overrides.clear()
     yield
@@ -227,7 +227,7 @@ def test_import_keeps_original_before_geometry_repair(client,monkeypatch):
     from pathlib import Path
     original={'type':'FeatureCollection','features':[{'type':'Feature','properties':{'original_code':'KEEP'},
         'geometry':{'type':'Polygon','coordinates':[[[-1.3,51.7],[-1.2,51.8],[-1.3,51.8],[-1.2,51.7],[-1.3,51.7]]]}}]}
-    monkeypatch.setattr(import_data,'fetch',lambda _:({},json.loads(json.dumps(original))))
+    monkeypatch.setattr(import_data,'fetch',lambda *_:({},json.loads(json.dumps(original))))
     import_data.run(['sssi'])
     with engine.connect() as c:d=dict(c.execute(select(datasets)).mappings().one())
     assert d['state']=='available'
@@ -266,3 +266,124 @@ def test_explicit_environment_refresh_creates_distinct_pinned_job(client):
     assert len({original['id'],fresh['id'],second['id']})==3
     assert fresh['model_spec']['refresh_sources'] is True
     assert original['model_spec']['refresh_sources'] is False
+
+
+# --- Named import regions -------------------------------------------------
+
+def wensum_geom():
+    # 100 m square west of Norwich, inside the Wensum import region.
+    return mapping(transform(backward,box(615000,310000,615100,310100)))
+
+def regional_source(key,bounds,region=None,g=None,retrieved=None):
+    id=uid();metadata={'name':'SYNTHETIC TEST FIXTURE','url':'https://example.invalid/synthetic','bbox':bounds,'limitations':'Synthetic test data only','synthetic':True}
+    if region:metadata['region']=region
+    with engine.begin() as c:
+        c.execute(insert(datasets).values(id=id,key=key,state='available',retrieved=retrieved or now(),metadata=metadata))
+        g=g or geom();a,b,d,e=shape(g).bounds;fid=uid()
+        c.execute(insert(features).values(id=fid,dataset_id=id,geometry=g,minx=a,miny=b,maxx=d,maxy=e))
+        if engine.dialect.name=='postgresql':c.execute(text('UPDATE features SET geom=ST_SetSRID(ST_GeomFromGeoJSON(:g),4326) WHERE id=:id'),{'g':json.dumps(g),'id':fid})
+    return id
+
+def test_pilot_region_reproduces_original_extents():
+    from backend.regions import REGIONS,DEFAULT_REGION
+    from backend.flood import FLOOD_BBOX
+    assert DEFAULT_REGION=='oxford-pilot'
+    assert REGIONS['oxford-pilot']['bbox']==PILOT and REGIONS['oxford-pilot']['flood_bbox']==FLOOD_BBOX
+    assert box(*REGIONS['wensum']['bbox']).covers(shape(wensum_geom()))
+    assert not box(*PILOT).intersects(box(*REGIONS['wensum']['bbox']))
+
+def test_assessment_pins_the_region_that_covers_each_boundary(client):
+    from backend.regions import REGIONS
+    oxford=regional_source('sssi',PILOT,retrieved='2026-09-01T00:00:00+00:00')
+    wensum=regional_source('sssi',REGIONS['wensum']['bbox'],'wensum',wensum_geom(),retrieved='2026-12-08T00:00:00+00:00')
+    catalog=client.get('/api/datasets').json()
+    assert sorted(d['id'] for d in catalog)==sorted([oxford,wensum])
+    ox=create(client)
+    nr=client.post('/api/sites',json={'name':'Wensum test site','geometry':wensum_geom()}).json()
+    assert [d['id'] for d in client.get('/api/sites/'+ox['id']+'/datasets').json()]==[oxford]
+    assert [d['id'] for d in client.get('/api/sites/'+nr['id']+'/datasets').json()]==[wensum]
+    a=client.post('/api/sites/'+ox['id']+'/assessments').json();b=client.post('/api/sites/'+nr['id']+'/assessments').json()
+    assert a['dataset_ids']==[oxford] and b['dataset_ids']==[wensum]
+    worker.once();worker.once()
+    for job in (a,b):
+        finding=client.get('/api/assessments/'+job['id']).json()['result']['findings'][0]
+        assert finding['coverage']=='covered' and finding['measured']==pytest.approx(1,abs=.002)
+
+def test_boundary_outside_every_region_keeps_newest_attempt_as_unknown(client):
+    from backend.regions import REGIONS
+    regional_source('sssi',PILOT,retrieved='2026-09-01T00:00:00+00:00')
+    newest=regional_source('sssi',REGIONS['wensum']['bbox'],'wensum',wensum_geom(),retrieved='2026-12-08T00:00:00+00:00')
+    far=mapping(transform(backward,box(350000,450000,350100,450100)))
+    s=client.post('/api/sites',json={'name':'Outside regions','geometry':far}).json()
+    job=client.post('/api/sites/'+s['id']+'/assessments').json();assert job['dataset_ids']==[newest]
+    worker.once();r=client.get('/api/assessments/'+job['id']).json()
+    assert r['state']=='partial' and r['result']['findings'][0]['measured'] is None
+
+def test_region_import_records_region_and_uses_its_extent(client,monkeypatch):
+    from backend import import_data
+    from backend.regions import REGIONS
+    seen=[]
+    def fake(url,bbox):
+        seen.append(bbox)
+        return {},{'type':'FeatureCollection','features':[{'type':'Feature','properties':{'id':1},'geometry':wensum_geom()}]}
+    monkeypatch.setattr(import_data,'fetch',fake)
+    import_data.run(['sssi'],region='wensum')
+    with engine.connect() as c:d=dict(c.execute(select(datasets)).mappings().one())
+    assert seen==[REGIONS['wensum']['bbox']]
+    assert d['state']=='available' and d['metadata']['region']=='wensum' and d['metadata']['bbox']==REGIONS['wensum']['bbox']
+    import_data.run(['sssi'])
+    with engine.connect() as c:rows=[dict(r) for r in c.execute(select(datasets)).mappings()]
+    pilot=[r for r in rows if 'region' not in r['metadata']]
+    assert seen[-1]==PILOT and len(pilot)==1 and pilot[0]['metadata']['bbox']==PILOT
+
+def test_region_without_pinned_openmap_tile_refuses_built_world():
+    from backend import import_data
+    with pytest.raises(ValueError,match='OpenMap Local'):import_data.run(['built_world'],region='wensum')
+    with pytest.raises(ValueError,match='Unknown import region'):import_data.run(['sssi'],region='atlantis')
+
+
+# --- Holdings ---------------------------------------------------------------
+
+def field(x,name):
+    return {'type':'Feature','properties':{'name':name},'geometry':mapping(transform(backward,box(x,210000,x+100,210100)))}
+
+def test_holding_upload_creates_one_site_per_field_and_screens_in_one_batch(client):
+    source()  # synthetic overlay covering the first field only
+    fc={'type':'FeatureCollection','features':[field(450000,'North meadow'),field(450200,'Long field'),{'type':'Feature','properties':{},'geometry':field(450400,'x')['geometry']}]}
+    h=client.post('/api/holdings',json={'name':'Test holding','features':fc});assert h.status_code==200,h.text;h=h.json()
+    assert len(h['site_ids'])==3
+    detail=client.get('/api/holdings/'+h['id']).json()
+    assert [f['site']['name'] for f in detail['fields']]==['North meadow','Long field','Field 3']
+    assert detail['progress']=={'fields':3,'finished':0,'by_state':{'not_screened':3}}
+    batch=client.post('/api/holdings/'+h['id']+'/assessments').json();assert batch['submitted']==3
+    again=client.post('/api/holdings/'+h['id']+'/assessments').json();assert again['assessment_ids']==batch['assessment_ids']
+    for _ in range(3):worker.once()
+    detail=client.get('/api/holdings/'+h['id']).json();assert detail['progress']['finished']==3
+    screen=client.get('/api/holdings/'+h['id']+'/screen').json()
+    assert screen['module_version']=='habitat_opportunity_screen_v1' and len(screen['fields'])==3
+    assert all(f['tier']=='insufficient_evidence' for f in screen['fields'])
+    assert screen['fields'][0]['unknowns']
+
+def test_invalid_field_rejects_the_whole_holding(client):
+    bad={'type':'Feature','properties':{'name':'Broken'},'geometry':{'type':'Polygon','coordinates':[[[-1.3,51.7],[-1.2,51.8],[-1.3,51.8],[-1.2,51.7],[-1.3,51.7]]]}}
+    r=client.post('/api/holdings',json={'name':'Bad','features':{'type':'FeatureCollection','features':[field(450000,'Good'),bad]}})
+    assert r.status_code==422 and r.json()['detail']['errors'][0]['name']=='Broken'
+    assert client.get('/api/sites').json()==[] and client.get('/api/holdings').json()==[]
+
+def test_holdings_are_organization_scoped(client):
+    h=client.post('/api/holdings',json={'name':'Mine','features':{'type':'FeatureCollection','features':[field(450000,'A')]}}).json()
+    app.dependency_overrides[organization]=lambda:'other-org'
+    assert client.get('/api/holdings/'+h['id']).status_code==404
+    assert client.get('/api/holdings/'+h['id']+'/screen').status_code==404
+    assert client.post('/api/holdings/'+h['id']+'/assessments').status_code==404
+    assert client.get('/api/holdings').json()==[]
+
+def test_holding_opportunities_and_report_endpoints(client):
+    source()
+    h=client.post('/api/holdings',json={'name':'Report holding','features':{'type':'FeatureCollection','features':[field(450000,'A'),field(450200,'B')]}}).json()
+    client.post('/api/holdings/'+h['id']+'/assessments');worker.once();worker.once()
+    o=client.get('/api/holdings/'+h['id']+'/opportunities').json()
+    assert o['module_version']=='land_opportunity_screen_v1' and o['lens']=='nutrient_wetland' and len(o['fields'])==2
+    assert o['sources'] and client.get('/api/holdings/'+h['id']+'/opportunities?lens=nope').status_code==422
+    page=client.get('/api/holdings/'+h['id']+'/report')
+    assert page.status_code==200 and 'Report holding' in page.text and 'ILLUSTRATIVE EXAMPLE' in page.text

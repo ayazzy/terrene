@@ -36,6 +36,15 @@ geographic_acquisition_attempts=Table(
 )
 sites=Table('sites',meta,Column('id',String,primary_key=True),Column('org',String,index=True,nullable=False),Column('name',String),Column('notes',Text),Column('status',String),Column('version',Integer),Column('geometry',JSON),Column('created',String))
 assessments=Table('assessments',meta,Column('id',String,primary_key=True),Column('org',String,index=True),Column('site_id',String,index=True),Column('version',Integer),Column('geometry',JSON),Column('site_name',String),Column('state',String),Column('attempts',Integer),Column('lease',Float),Column('token',String),Column('error',Text),Column('result',JSON),Column('created',String),Column('dataset_ids',JSON),Column('dedupe',String,unique=True),Column('model_spec',JSON))
+holdings=Table('holdings',meta,Column('id',String,primary_key=True),Column('org',String,index=True,nullable=False),Column('name',String,nullable=False),Column('notes',Text),Column('site_ids',JSON,nullable=False),Column('created',String,nullable=False))
+# Terrene Monitor: council gain-site monitoring. Runs, boundaries, visits and alerts are append-only history.
+monitor_register_snapshots=Table('monitor_register_snapshots',meta,Column('id',String,primary_key=True),Column('org',String,index=True,nullable=False),Column('metadata',JSON,nullable=False),Column('created',String,nullable=False))
+monitor_sites=Table('monitor_sites',meta,Column('id',String,primary_key=True),Column('org',String,index=True,nullable=False),Column('reference',String,nullable=False),Column('lpa',String,index=True,nullable=False),Column('site',JSON,nullable=False),Column('snapshot_id',String,nullable=False),Column('updated',String,nullable=False))
+monitor_boundaries=Table('monitor_boundaries',meta,Column('id',String,primary_key=True),Column('org',String,index=True,nullable=False),Column('reference',String,index=True,nullable=False),Column('version',Integer,nullable=False),Column('geometry',JSON,nullable=False),Column('source',JSON,nullable=False),Column('created',String,nullable=False))
+monitor_runs=Table('monitor_runs',meta,Column('id',String,primary_key=True),Column('org',String,index=True,nullable=False),Column('lpa',String,index=True,nullable=False),Column('module_version',String,nullable=False),Column('summary',JSON,nullable=False),Column('created',String,nullable=False))
+monitor_visits=Table('monitor_visits',meta,Column('id',String,primary_key=True),Column('org',String,index=True,nullable=False),Column('reference',String,index=True,nullable=False),Column('run_id',String),Column('visited',String,nullable=False),Column('outcome',String,nullable=False),Column('notes',Text),Column('recorded_by',String),Column('created',String,nullable=False))
+monitor_alert_contacts=Table('monitor_alert_contacts',meta,Column('id',String,primary_key=True),Column('org',String,index=True,nullable=False),Column('email',String,nullable=False),Column('active',Boolean,nullable=False),Column('created',String,nullable=False))
+monitor_alerts=Table('monitor_alerts',meta,Column('id',String,primary_key=True),Column('org',String,index=True,nullable=False),Column('run_id',String,nullable=False),Column('email',String,nullable=False),Column('subject',String,nullable=False),Column('body',Text,nullable=False),Column('references',JSON,nullable=False),Column('state',String,nullable=False),Column('error',String),Column('created',String,nullable=False),Column('sent',String))
 datasets=Table('datasets',meta,Column('id',String,primary_key=True),Column('key',String,index=True),Column('state',String),Column('retrieved',String),Column('metadata',JSON))
 features=Table('features',meta,Column('id',String,primary_key=True),Column('dataset_id',String,index=True),Column('geometry',JSON),Column('properties',JSON),Column('minx',Float),Column('miny',Float),Column('maxx',Float),Column('maxy',Float))
 Index('feature_bounds',features.c.dataset_id,features.c.minx,features.c.maxx,features.c.miny,features.c.maxy)
@@ -383,17 +392,44 @@ def boundary(value):
                 if len(p)!=2 or not all(isinstance(v,(int,float)) for v in p): raise ValueError('Use two-dimensional longitude/latitude coordinates.')
     g=shape(value)
     if g.is_empty or not g.is_valid: raise ValueError('Invalid boundary: '+explain_validity(g))
-    if not box(-6.5,49.8,2,56).covers(g): raise ValueError('Boundary must use longitude/latitude in England. This pilot only has Oxfordshire-area data.')
+    if not box(-6.5,49.8,2,56).covers(g): raise ValueError('Boundary must use longitude/latitude in England. Reference data is imported by region, so sites outside an imported region report unknown coverage.')
     area=transform(forward,g).area/10000
     if area<=0 or area>100000: raise ValueError('Site must have positive area and be smaller than 100,000 hectares.')
     return mapping(g)
 
 def latest(c):
+    """Latest dataset attempt per source key and import region.
+
+    Before regions existed every dataset belonged to the Oxfordshire pilot, so a
+    single-region database returns exactly one row per key, as it always has.
+    """
+    from backend.regions import dataset_region
     rows=c.execute(select(datasets).order_by(datasets.c.retrieved.desc())).mappings().all()
     out={}
     for r in rows:
-        if r['key'] not in out: out[r['key']]=dict(r)
+        r=dict(r);slot=(r['key'],dataset_region(r))
+        if slot not in out: out[slot]=r
     return list(out.values())
+
+def datasets_for_boundary(c, geometry):
+    """Pin one dataset per source key for a boundary.
+
+    For each key, choose the newest region whose latest available import fully
+    contains the boundary. When none does, keep the newest attempt for that key
+    so the assessment records the missing coverage explicitly rather than
+    silently omitting the source.
+    """
+    from backend.regions import dataset_covers
+    chosen={}
+    for r in latest(c):
+        key=r['key'];current=chosen.get(key)
+        covers=dataset_covers(r,geometry)
+        if current is None:
+            chosen[key]=(covers,r);continue
+        current_covers,current_row=current
+        if (covers,r['retrieved'])>(current_covers,current_row['retrieved']):
+            chosen[key]=(covers,r)
+    return [r for _,r in chosen.values()]
 
 def store_object(key,content,content_type='application/json'):
     if os.getenv('R2_BUCKET'):

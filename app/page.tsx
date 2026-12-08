@@ -177,6 +177,10 @@ export default function Home() {
   const operatingState = operatingPicture.state;
   const [sites, setSites] = useState<any[]>([]),
     [datasets, setDatasets] = useState<any[]>([]),
+    [siteDatasets, setSiteDatasets] = useState<{
+      siteId: string;
+      datasets: Array<{ id: string }>;
+    } | null>(null),
     [error, setError] = useState(''),
     [readErrors, setReadErrors] = useState<{
       sites?: ReadFailure | null;
@@ -328,7 +332,9 @@ export default function Home() {
     newerData =
       result &&
       !readErrors.datasets &&
-      datasets.some((d) => !assessment.dataset_ids?.includes(d.id));
+      (siteDatasets?.siteId === active ? siteDatasets.datasets : datasets).some(
+        (d) => !assessment.dataset_ids?.includes(d.id),
+      );
   function changeSiteSection(next: WorkspaceTab) {
     setTab(next);
   }
@@ -503,6 +509,17 @@ export default function Home() {
           failure: read.failure,
           loaded: !read.failure,
         });
+      },
+    );
+    // Datasets a new assessment of this boundary would pin (region-aware).
+    void readResource(() => api('/sites/' + active + '/datasets')).then(
+      (read) => {
+        if (!requestFence.isCurrent(request)) return;
+        setSiteDatasets(
+          !read.failure && 'data' in read
+            ? { siteId: String(active), datasets: read.data }
+            : null,
+        );
       },
     );
     return () => {

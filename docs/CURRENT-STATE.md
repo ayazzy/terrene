@@ -24,6 +24,13 @@ See [Architecture](ARCHITECTURE.md), [Nature Intelligence](NATURE-INTELLIGENCE.m
 
 ## Implemented capabilities
 
+- Rate each field of a holding for nutrient-removal wetland (lead), riparian buffer and floodplain meadow through `land_opportunity_screen_v1`, and export a branded, printable Catchment Screen report. See [land opportunity screen](LAND-OPPORTUNITY-SCREEN-V1.md).
+- Read a biodiversity gain site register export and check each gain site of a council against two growing-season Sentinel-2 captures through `gain_site_change_check_v1` (changed / on track / can't tell), with a printable "state of your gain sites" report and a council platform at `/monitor` (site map, before-and-after images, timeline, visit outcomes, boundary uploads, exports and queued email alerts). See [gain-site monitor](GAIN-SITE-MONITOR-V1.md).
+
+- Upload a holding of up to 200 fields as one GeoJSON FeatureCollection, screen every field in one batch, and read a ranked `habitat_opportunity_screen_v1` result with tiers, reasons and unknowns. See [habitat opportunity screen v1](HABITAT-OPPORTUNITY-SCREEN-V1.md).
+
+- Import reference overlays for a named region (`oxford-pilot` default, `wensum` for Norfolk) and pin, per source, the region import that covers each boundary. See [named import regions](DATA.md#named-import-regions).
+
 - Select one retained EA DTM capture in the operating map’s Layers panel, search the current view or all retained terrain, show/hide/remove it and intentionally fit its extent. The verified preview includes an elevation legend, attribution, exact provenance and explicit missingness separately from the saved assessment. Desktop and narrow-screen Oxford QA passed. See [terrain map layer](TERRAIN-MAP-LAYER.md) and [terrain preview contract](TERRAIN-PREVIEW-CONTRACT.md).
 
 - The active local development organization now has four fresh Oxford captures: 1 m terrain and surface elevation over a 1 km square enclosing Oxford Station, one 19 June 2025 Sentinel-2 observation, and six daily weather variables for all of 2025 at the centre point. All are discoverable and file-verifiable in Data sources. See [Oxford capture library](OXFORD-CAPTURE-LIBRARY.md).

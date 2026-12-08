@@ -85,10 +85,15 @@ def edit_site(id:str,data:EditInput,org=Depends(organization)):
 @app.get('/api/datasets')
 def catalog(org=Depends(organization)):
     with engine.connect() as c:return latest(c)
+@app.get('/api/sites/{id}/datasets')
+def site_datasets(id:str,org=Depends(organization)):
+    """Datasets a new assessment of this site's current boundary would pin."""
+    with engine.connect() as c:
+        s=owned(c,sites,id,org);return datasets_for_boundary(c,s['geometry'])
 @app.post('/api/sites/{id}/assessments')
 def submit(id:str,refresh_environment:bool=False,org=Depends(organization)):
     with engine.begin() as c:
-        s=owned(c,sites,id,org);ds=sorted(d['id'] for d in latest(c))
+        s=owned(c,sites,id,org);ds=sorted(d['id'] for d in datasets_for_boundary(c,s['geometry']))
         if not ds:raise HTTPException(409,'No dataset imports registered. Run the import pipeline first.')
         spec=model_spec(refresh_sources=True) if refresh_environment else model_spec()
         dedupe=hashlib.sha256(json.dumps([org,id,s['version'],ds,spec['signature']] + ([uid()] if refresh_environment else [])).encode()).hexdigest()
@@ -99,6 +104,91 @@ def submit(id:str,refresh_environment:bool=False,org=Depends(organization)):
             with c.begin_nested():c.execute(insert(assessments).values(**row))
         except IntegrityError:return dict(c.execute(select(assessments).where(assessments.c.dedupe==dedupe)).mappings().one())
         return row
+class HoldingInput(BaseModel):
+    name:str=Field(min_length=1,max_length=160)
+    notes:str=Field(default='',max_length=5000)
+    features:dict
+MAX_HOLDING_FIELDS=200
+def holding_fields(collection):
+    """Validate every field first; create nothing if any field is invalid."""
+    if collection.get('type')!='FeatureCollection':raise HTTPException(422,'Upload a GeoJSON FeatureCollection of field boundaries.')
+    items=collection.get('features') or []
+    if not items:raise HTTPException(422,'The holding contains no fields.')
+    if len(items)>MAX_HOLDING_FIELDS:raise HTTPException(422,f'A holding can contain at most {MAX_HOLDING_FIELDS} fields.')
+    out,errors,seen=[],[],set()
+    for i,feature in enumerate(items,1):
+        props=(feature or {}).get('properties') or {}
+        name=str(next((props[k] for k in ('name','field_name','field_id','id') if props.get(k) not in (None,'')),f'Field {i}')).strip()[:160] or f'Field {i}'
+        if name in seen:name=f'{name} ({i})'
+        seen.add(name)
+        try:out.append((name,boundary(feature)))
+        except Exception as e:errors.append({'feature':i,'name':name,'error':str(e)})
+    if errors:raise HTTPException(422,{'message':f'{len(errors)} of {len(items)} fields are invalid; nothing was created.','errors':errors})
+    return out
+def holding_detail(c,h,org):
+    members=[dict(r) for r in c.execute(select(sites).where(sites.c.id.in_(h['site_ids']),sites.c.org==org)).mappings()]
+    by_id={m['id']:m for m in members};latest_by_site={}
+    for a in c.execute(select(assessments).where(assessments.c.site_id.in_(h['site_ids']),assessments.c.org==org).order_by(assessments.c.created.desc())).mappings():
+        a=dict(a)
+        if a['site_id'] not in latest_by_site and a['version']==by_id.get(a['site_id'],{}).get('version'):latest_by_site[a['site_id']]=a
+    fields=[{'site_id':sid,'name':by_id[sid]['name'],'site':by_id[sid],'assessment':latest_by_site.get(sid)} for sid in h['site_ids'] if sid in by_id]
+    states=[f['assessment']['state'] if f['assessment'] else 'not_screened' for f in fields]
+    progress={state:states.count(state) for state in sorted(set(states))}
+    done=sum(states.count(x) for x in ('completed','partial','failed'))
+    return h,fields,{'fields':len(fields),'finished':done,'by_state':progress}
+@app.post('/api/holdings')
+def create_holding(data:HoldingInput,org=Depends(organization)):
+    name=data.name.strip()
+    if not name:raise HTTPException(422,'Enter a holding name')
+    fields=holding_fields(data.features);created=now();site_ids=[]
+    with engine.begin() as c:
+        for field_name,g in fields:
+            id=uid();site_ids.append(id)
+            store_object(f'{org}/boundaries/{id}/1.json',json.dumps(g))
+            c.execute(insert(sites).values(id=id,org=org,name=field_name,notes='Part of holding: '+name,status='Unreviewed',version=1,geometry=g,created=created))
+            if engine.dialect.name=='postgresql':c.execute(text('UPDATE sites SET geom=ST_SetSRID(ST_GeomFromGeoJSON(:g),4326) WHERE id=:id'),{'g':json.dumps(g),'id':id})
+        row={'id':uid(),'org':org,'name':name,'notes':data.notes,'site_ids':site_ids,'created':created}
+        c.execute(insert(holdings).values(**row))
+    return row
+@app.get('/api/holdings')
+def list_holdings(org=Depends(organization)):
+    with engine.connect() as c:return [dict(r) for r in c.execute(select(holdings).where(holdings.c.org==org).order_by(holdings.c.created.desc())).mappings()]
+@app.get('/api/holdings/{id}')
+def get_holding(id:str,org=Depends(organization)):
+    with engine.connect() as c:
+        h,fields,progress=holding_detail(c,owned(c,holdings,id,org),org)
+    return {**h,'progress':progress,'fields':[{'site':f['site'],'assessment':f['assessment'] and {k:f['assessment'][k] for k in ('id','state','created','version','dataset_ids')}} for f in fields]}
+@app.post('/api/holdings/{id}/assessments')
+def submit_holding(id:str,org=Depends(organization)):
+    with engine.connect() as c:h=owned(c,holdings,id,org)
+    jobs=[submit(site_id,False,org) for site_id in h['site_ids']]
+    return {'holding_id':id,'submitted':len(jobs),'assessment_ids':[j['id'] for j in jobs]}
+@app.get('/api/holdings/{id}/screen')
+def screen_holding_endpoint(id:str,org=Depends(organization)):
+    from backend.habitat_screen import screen_holding
+    with engine.connect() as c:
+        h,fields,progress=holding_detail(c,owned(c,holdings,id,org),org)
+    return {'holding_id':id,'holding_name':h['name'],'progress':progress,**screen_holding(fields)}
+def holding_opportunities(id,lens,org):
+    from backend.land_opportunities import screen_holding as screen_opportunities
+    with engine.connect() as c:
+        h,fields,progress=holding_detail(c,owned(c,holdings,id,org),org)
+    try:screen=screen_opportunities(fields,lens)
+    except ValueError as e:raise HTTPException(422,str(e))
+    sources={}
+    for f in fields:
+        for finding in ((f['assessment'] or {}).get('result') or {}).get('findings',[]):
+            sources.setdefault(finding.get('dataset_version'),{k:finding.get(k) for k in ('dataset','publisher','retrieved','dataset_version')})
+    return h,progress,screen,[v for k,v in sources.items() if k]
+@app.get('/api/holdings/{id}/opportunities')
+def holding_opportunities_endpoint(id:str,lens:str='nutrient_wetland',org=Depends(organization)):
+    h,progress,screen,sources=holding_opportunities(id,lens,org)
+    return {'holding_id':id,'holding_name':h['name'],'progress':progress,'sources':sources,**screen}
+@app.get('/api/holdings/{id}/report',response_class=HTMLResponse)
+def holding_report(id:str,lens:str='nutrient_wetland',org=Depends(organization)):
+    from backend.catchment_report import render
+    h,progress,screen,sources=holding_opportunities(id,lens,org)
+    return render(h['name'],screen,sources)
 @app.get('/api/sites/{id}/assessments')
 def history(id:str,org=Depends(organization)):
     with engine.connect() as c:
@@ -573,3 +663,8 @@ def acquisition_detail(id: str, attempt_id: str, response: Response, org=Depends
 def terrain_preview(id: str, attempt_id: str, response: Response, org=Depends(organization)):
     response.headers['Cache-Control'] = 'no-store'
     return acquisition_read(lambda: read_terrain_preview(org, id, attempt_id=attempt_id))
+
+
+# Terrene Monitor routes live in their own module; imported last because they depend on organization().
+from backend.monitor_api import router as monitor_router  # noqa: E402
+app.include_router(monitor_router)
