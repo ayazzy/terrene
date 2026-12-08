@@ -276,6 +276,25 @@ def normalize_properties(properties: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+# Overlay noise allowed when a parcel intersection is measured as slightly larger
+# than the parcel itself. Anything larger is a real error and fails closed.
+_OVERLAP_AREA_REL_TOL = 1e-9
+
+
+def _bounded_area_ha(area_ha: float, parcel_area_ha: float) -> float:
+    """Bound a parcel-intersection area by the parcel area.
+
+    GEOS overlay can return an intersection a few ULPs larger than the parcel
+    when a mapped polygon covers it completely. Only that floating-point noise
+    is removed; every in-range area is returned unchanged.
+    """
+    if area_ha <= parcel_area_ha:
+        return area_ha
+    if area_ha - parcel_area_ha > _OVERLAP_AREA_REL_TOL * parcel_area_ha:
+        raise ValueError('PHI intersection area exceeds parcel area beyond tolerance')
+    return parcel_area_ha
+
+
 def summarize_intersections(parcel_geometry: dict[str, Any], rows: list[dict[str, Any]],
                             project, unproject=None) -> dict[str, Any]:
     """Return exact per-class and unioned PHI overlap for one fully covered parcel.
@@ -321,15 +340,18 @@ def summarize_intersections(parcel_geometry: dict[str, Any], rows: list[dict[str
         source_features.append({
             **normalized,
             'source_geometry_fingerprint': fingerprint(geometry),
-            'intersection_area_ha': clipped.area / 10000,
-            'intersection_fraction_of_parcel': clipped.area / parcel.area,
+            'intersection_area_ha': _bounded_area_ha(clipped.area / 10000, parcel_area_ha),
+            # The bound above has already rejected anything beyond overlay noise.
+            'intersection_fraction_of_parcel': min(1.0, clipped.area / parcel.area),
         })
 
     if len(releases) > 1:
         raise ValueError('PHI parcel features contain mixed publication versions')
     habitats = []
     for code, geometries in sorted(by_code.items()):
-        area_ha = parcel.intersection(unary_union(geometries)).area / 10000
+        area_ha = _bounded_area_ha(
+            parcel.intersection(unary_union(geometries)).area / 10000, parcel_area_ha,
+        )
         feature_ids = sorted(
             feature['uid'] for feature in source_features
             if any(item['code'] == code for item in feature['main_habitats'])
@@ -343,7 +365,9 @@ def summarize_intersections(parcel_geometry: dict[str, Any], rows: list[dict[str
             'source_feature_ids': feature_ids,
         })
     unioned = parcel.intersection(unary_union(priority_clips)) if priority_clips else None
-    union_area_ha = unioned.area / 10000 if unioned is not None else 0.0
+    union_area_ha = (
+        _bounded_area_ha(unioned.area / 10000, parcel_area_ha) if unioned is not None else 0.0
+    )
     return {
         'classification': CLASSIFICATION,
         'schema_version': SCHEMA_VERSION,
