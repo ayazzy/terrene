@@ -99,29 +99,42 @@ class FakeSatellite:
 
 
 def demo_register():
-    """Synthetic register rows plus each site's planned surfaces per season."""
+    """Synthetic register rows plus each site's planned surfaces per season.
+
+    Each site lists the surfaces seen in its baseline season (the first full growing
+    season after registration) and in the latest season (2026).
+    """
     plans = [
-        # ref suffix, lat, lon, ha, registered, seasons {year: [surface, ...]}
-        ('001', 52.70, 1.10, 12.4, '2024-03-14', {2024: [{'ndvi': 0.72}], 2026: [{'ndvi': 0.78}]}),
-        ('002', 52.72, 1.04, 6.1, '2024-05-02', {2024: [{'ndvi': 0.70}], 2026: [{'ndvi': 0.18, 'bare': 0.7}]}),
-        ('003', 52.66, 1.18, 3.3, '2024-07-21', {2024: [{'ndvi': 0.74}], 2026: [{'ndvi': 0.76}]}),
-        ('004', 52.75, 1.12, 21.0, '2024-09-09', {2024: [{'ndvi': 0.69}], 2026: [{'ndvi': 0.72}]}),
-        ('005', 52.68, 0.98, 4.8, '2024-11-30', {2024: [{'ndvi': 0.66, 'water': 0.35}], 2026: [{'ndvi': 0.68, 'water': 0.02}]}),
-        ('006', 52.63, 1.07, 9.2, '2025-01-17', {2025: [{'ndvi': 0.73}], 2026: [{'ndvi': 0.71}]}),
-        ('007', 52.74, 1.20, 2.6, '2025-02-26', {2025: [{'ndvi': 0.75}], 2026: [{'ndvi': 0.77}]}),
-        ('008', 52.69, 1.25, 7.7, '2025-04-03', {2025: [{'ndvi': 0.71}], 2026: [{'ndvi': 0.74, 'cloud': 0.6}, {'ndvi': 0.73, 'cloud': 0.5}]}),
-        ('009', 52.71, 0.94, 0.3, '2025-04-29', {}),
-        ('010', 52.65, 1.02, 15.5, '2025-06-12', {2025: [{'ndvi': 0.68}], 2026: [{'ndvi': 0.70}]}),
-        ('011', 52.77, 1.06, 5.4, '2025-07-08', {2025: [{'ndvi': 0.74, 'cloud': 0.7}, {'ndvi': 0.73}], 2026: [{'ndvi': 0.75}]}),
-        ('012', 52.62, 1.15, 8.9, '2025-08-19', {2025: [{'ndvi': 0.72}], 2026: [{'ndvi': 0.24, 'bare': 0.45}]}),
-        ('013', 52.73, 0.99, 1.9, '2025-10-02', {2025: [{'ndvi': 0.70}], 2026: [{'ndvi': 0.72}]}),
-        ('014', 52.67, 1.22, 0.4, '2025-11-15', {}),
-        ('015', 52.70, 1.30, 11.2, '2026-02-10', {2026: [{'ndvi': 0.71}]}),
-        ('016', 52.76, 1.16, 3.9, '2026-05-21', {2026: [{'ndvi': 0.73}]}),
+        # ref suffix, lat, lon, ha, registered, baseline surfaces, latest surfaces
+        ('001', 52.70, 1.10, 12.4, '2024-03-14', [{'ndvi': 0.72}], [{'ndvi': 0.78}]),
+        ('002', 52.72, 1.04, 6.1, '2024-05-02', [{'ndvi': 0.70}], [{'ndvi': 0.18, 'bare': 0.7}]),
+        ('003', 52.66, 1.18, 3.3, '2024-07-21', [{'ndvi': 0.74}], [{'ndvi': 0.76}]),
+        ('004', 52.75, 1.12, 21.0, '2024-09-09', [{'ndvi': 0.69}], [{'ndvi': 0.72}]),
+        ('005', 52.68, 0.98, 4.8, '2024-11-30', [{'ndvi': 0.66, 'water': 0.35}], [{'ndvi': 0.68, 'water': 0.02}]),
+        ('006', 52.63, 1.07, 9.2, '2025-01-17', [{'ndvi': 0.73}], [{'ndvi': 0.71}]),
+        ('007', 52.74, 1.20, 2.6, '2025-02-26', [{'ndvi': 0.75}], [{'ndvi': 0.77}]),
+        ('008', 52.69, 1.25, 7.7, '2025-04-03', [{'ndvi': 0.71}], [{'ndvi': 0.74, 'cloud': 0.6}, {'ndvi': 0.73, 'cloud': 0.5}]),
+        ('009', 52.71, 0.94, 0.3, '2025-04-29', [], []),
+        ('010', 52.65, 1.02, 15.5, '2025-06-12', [{'ndvi': 0.68}], []),
+        ('011', 52.77, 1.06, 5.4, '2025-07-08', [{'ndvi': 0.74, 'cloud': 0.7, 'hint': 0}, {'ndvi': 0.73, 'hint': 0.1}], []),
+        ('012', 52.62, 1.15, 8.9, '2025-03-19', [{'ndvi': 0.72}], [{'ndvi': 0.24, 'bare': 0.45}]),
+        ('013', 52.73, 0.99, 1.9, '2025-10-02', [{'ndvi': 0.22, 'bare': 0.6}], []),
+        ('014', 52.67, 1.22, 0.4, '2025-11-15', [], []),
+        ('015', 52.70, 1.30, 11.2, '2026-02-10', [{'ndvi': 0.71}], []),
+        ('016', 52.76, 1.16, 3.9, '2026-05-21', [{'ndvi': 0.73}], []),
     ]
     rows = [{'BGS Reference': f'BGS-99000{p[0]}', 'LPA': LPA, 'Latitude': p[1], 'Longitude': p[2],
              'Site Area (ha)': p[3], 'Published to BGS Register': p[4]} for p in plans]
-    return rows, {f'BGS-99000{p[0]}': p[5] for p in plans}
+    seasons = {}
+    for ref, _, _, _, registered, base, latest in plans:
+        year = gain_monitor.baseline_year({'registered': registered})
+        entry = {year: base} if base else {}
+        if latest and year < 2026:
+            entry[2026] = latest
+        seasons[f'BGS-99000{ref}'] = entry
+    # Registration-year image for one late-registered site: green before, bare at baseline.
+    seasons['BGS-99000013'][2025] = [{'ndvi': 0.74}]
+    return rows, seasons
 
 
 def build(today=date(2026, 12, 8)):

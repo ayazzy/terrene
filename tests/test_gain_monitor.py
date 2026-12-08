@@ -86,17 +86,28 @@ def test_change_check_rules(before, after, status, signal):
     result = gain_monitor.check_site(site(), capture(2025, before), capture(2026, after))
     assert result['status'] == status
     assert (signal in result['signals']) if signal else not result['signals']
-    assert result['reasons'] and result['module_version'] == 'gain_site_change_check_v1'
+    assert result['reasons'] and result['module_version'] == 'gain_site_change_check_v2'
     assert any('map image' in u for u in result['unknowns'])
 
 
 def test_small_unlocated_and_same_season_sites_are_cant_tell_never_on_track():
     small = gain_monitor.check_site(site(**{'Site Area (ha)': '0.4'}), capture(2025, {'ndvi': .7}), capture(2026, {'ndvi': .7}))
     assert small['status'] == 'cant_tell' and '0.5 ha' in small['reasons'][0]
-    same = gain_monitor.check_site(site(), capture(2026, {'ndvi': .7}), capture(2026, {'ndvi': .7}))
-    assert same['status'] == 'cant_tell'
+    first = capture(2026, {'ndvi': .7})
+    same = gain_monitor.check_site(site(), first, first)
+    assert same['status'] == 'baseline_recorded' and '2027' in same['reasons'][0]
+    cloudy_first = capture(2026, {'ndvi': .7, 'cloud': .8})
+    assert gain_monitor.check_site(site(), cloudy_first, cloudy_first)['status'] == 'cant_tell'
     missing = gain_monitor.check_site(site(), None, capture(2026, {'ndvi': .7}))
     assert missing['status'] == 'cant_tell'
+
+
+def test_baseline_is_the_first_full_growing_season_after_registration():
+    assert gain_monitor.baseline_year({'registered': '2024-04-30'}) == 2024
+    assert gain_monitor.baseline_year({'registered': '2024-05-01'}) == 2025
+    assert gain_monitor.baseline_year({'registered': '2024-12-20'}) == 2025
+    assert gain_monitor.baseline_year({'registered': None, 'works_start': '2023-02-01'}) == 2023
+    assert gain_monitor.baseline_year({}) is None
 
 
 def test_latest_season_rolls_over_after_september():
@@ -118,9 +129,23 @@ def test_capture_selection_skips_cloudy_scenes_and_records_every_attempt():
 
 def test_demo_council_run_and_report():
     summary = build()
-    assert summary['counts'] == {'changed': 3, 'on_track': 8, 'cant_tell': 5}
+    assert summary['counts'] == {'changed': 3, 'on_track': 5, 'baseline_recorded': 4, 'cant_tell': 4}
+    waiting = next(r for r in summary['results'] if r['reference'] == 'BGS-99000016')
+    assert waiting['status'] == 'cant_tell' and '2027' in waiting['reasons'][0]
     assert summary['results'][0]['status'] == 'changed'
     page = gain_report.render(summary, generated='8 December 2026', synthetic=True)
     assert 'ILLUSTRATIVE EXAMPLE' in page and 'State of your gain sites' in page
-    assert 'gain_site_change_check_v1' in page and summary['config_signature'] in page
+    assert 'gain_site_change_check_v2' in page and 'Baseline recorded' in page and summary['config_signature'] in page
     assert page.count('BGS-99000') == 16
+
+
+def test_early_warning_is_a_note_not_a_status():
+    pre, base = capture(2025, {'ndvi': 0.74}), capture(2026, {'ndvi': 0.2, 'bare': 0.6})
+    note = gain_monitor.early_warning(pre, base)
+    assert note['version'] == 'pre_baseline_change_note_v1' and 'vegetation_loss' in note['signals']
+    assert gain_monitor.early_warning(pre, capture(2026, {'ndvi': 0.75})) is None
+    assert gain_monitor.early_warning(None, base) is None
+    summary = build()
+    flagged = [r for r in summary['results'] if r.get('early_warning')]
+    assert [r['reference'] for r in flagged] == ['BGS-99000013'] and flagged[0]['status'] == 'baseline_recorded'
+    assert 'Early warning' in gain_report.render(summary, synthetic=True)

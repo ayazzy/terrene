@@ -11,6 +11,7 @@ import {
   formatMonth,
   needsVisit,
   precisionLabel,
+  type EarlyWarning,
   type MonitorStatus,
   type SiteProperties,
 } from '../monitor-state';
@@ -46,6 +47,7 @@ type Result = {
   latest: Capture | null;
   module_version: string;
   config_signature: string;
+  early_warning?: EarlyWarning | null;
 };
 type Visit = {
   id: string;
@@ -460,6 +462,14 @@ function SitePanel({
             <li key={r}>{r}</li>
           ))}
         </ul>
+        {latest?.early_warning && (
+          <div className={styles.attention}>
+            <b>Early warning</b> ({formatMonth(latest.early_warning.from)} →{' '}
+            {formatMonth(latest.early_warning.to)}):{' '}
+            {latest.early_warning.reasons.join(' ')}
+            <div className={styles.small}>{latest.early_warning.note}</div>
+          </div>
+        )}
       </section>
       {latest && (
         <section>
@@ -467,7 +477,7 @@ function SitePanel({
           <div className={styles.pair}>
             <SiteImage
               sha={latest.baseline?.image?.sha256}
-              label={`Registration year · ${formatMonth(latest.baseline?.observation_time)}`}
+              label={`Baseline · ${formatMonth(latest.baseline?.observation_time)}`}
             />
             <SiteImage
               sha={latest.latest?.image?.sha256}
@@ -866,7 +876,9 @@ export default function MonitorPage() {
               All <b>{overview?.site_count ?? 0}</b>
             </button>
             {STATUS_ORDER.filter(
-              (s) => s !== 'not_checked' || overview?.counts.not_checked,
+              (s) =>
+                (s !== 'not_checked' && s !== 'baseline_recorded') ||
+                overview?.counts[s],
             ).map((s) => (
               <button
                 key={s}
@@ -912,10 +924,14 @@ export default function MonitorPage() {
                   <span className={styles.reason}>
                     {s.reasons[0] ?? STATUS_META[s.status].note}
                   </span>
+                  {s.early_warning && (
+                    <span className={styles.warning}>
+                      Early warning: {s.early_warning.reasons[0]}
+                    </span>
+                  )}
                   {s.last_visit && (
                     <span className={styles.small}>
-                      {s.last_visit.visited} ·{' '}
-                      {s.last_visit.outcome_label}
+                      {s.last_visit.visited} · {s.last_visit.outcome_label}
                     </span>
                   )}
                 </button>
