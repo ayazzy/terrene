@@ -74,3 +74,42 @@ python -m scripts.render_demo_gain_report   # synthetic, labelled example
 
 The cloud development environment cannot reach the register or the Earth Search
 catalogue, so live runs must happen on a machine with normal internet access.
+
+## Council platform (Terrene Monitor)
+
+Councils sign in with the existing organisation logins (one organisation per
+council) and open `/monitor` in the app.
+
+- **Site map and list.** Every gain site coloured by its latest status, with filters,
+  search and a count of changed sites not visited since the latest check.
+- **Site page.** Reasons, true-colour before-and-after images (stored PNGs made from
+  the retained Sentinel-2 windows, with the checked area outlined), the change
+  timeline across yearly checks, recorded visits, unknowns and the reproducibility
+  stamp.
+- **Visit outcomes.** Officers record a date, an outcome (habitat as promised,
+  change confirmed, possible breach, false alarm, no access) and notes. Visits are
+  append-only.
+- **Boundaries.** Councils upload GeoJSON outlines keyed by BGS reference, including
+  on-site gains. Each upload adds a version; the latest replaces the approximate
+  circle in the next check. Earlier versions are kept.
+- **Exports.** Printable report (print to PDF from the browser), CSV and GeoJSON.
+- **Email alerts.** Each saved run queues one email per active contact listing sites
+  that are newly "changed". `monitor.send_queued()` sends them when `CRC_SMTP_HOST`
+  (and optionally `CRC_SMTP_PORT`, `CRC_SMTP_USER`, `CRC_SMTP_PASSWORD`,
+  `CRC_ALERT_FROM`) is configured; otherwise they stay queued and are listed in the app.
+
+Runs are made by an operator, not from the browser, because they need live
+Sentinel-2 access and take minutes per council:
+
+```sh
+python -m scripts.gain_monitor run --register register.csv --lpa "Somerset LPA" --org ORG --save
+```
+
+Tables (`monitor_*`) are additive; saved runs, boundaries, visits and alerts are
+never rewritten. To see the platform with synthetic data:
+
+```sh
+CRC_ENV=development CRC_DATA_DIR=/tmp/terrene-demo python -m scripts.seed_monitor_demo
+CRC_ENV=development CRC_DATA_DIR=/tmp/terrene-demo uvicorn backend.api:app --port 8000
+npm run dev   # then open http://localhost:3000/monitor
+```

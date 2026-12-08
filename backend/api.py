@@ -663,3 +663,8 @@ def acquisition_detail(id: str, attempt_id: str, response: Response, org=Depends
 def terrain_preview(id: str, attempt_id: str, response: Response, org=Depends(organization)):
     response.headers['Cache-Control'] = 'no-store'
     return acquisition_read(lambda: read_terrain_preview(org, id, attempt_id=attempt_id))
+
+
+# Terrene Monitor routes live in their own module; imported last because they depend on organization().
+from backend.monitor_api import router as monitor_router  # noqa: E402
+app.include_router(monitor_router)

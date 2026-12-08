@@ -2,7 +2,7 @@
 
   python -m scripts.gain_monitor councils --register register.csv [--top 5]
   python -m scripts.gain_monitor run --register register.csv --lpa "Name LPA" --org ORG \
-      [--out report.html] [--json summary.json]
+      [--out report.html] [--json summary.json] [--save]
 
 `run` performs live Sentinel-2 discovery and capture (public, no credentials) and
 retains every capture through the existing acquisition service. Use a private
@@ -32,6 +32,7 @@ def main(argv=None):
     r.add_argument('--org', required=True)
     r.add_argument('--out')
     r.add_argument('--json')
+    r.add_argument('--save', action='store_true', help='Import the register into ORG and save the run for the council platform.')
     args = parser.parse_args(argv)
     snap = load_snapshot(args.register)
     if args.command == 'councils':
@@ -41,8 +42,15 @@ def main(argv=None):
         return
     from backend import acquisition
     from backend.acquisition_satellite import discover
-    summary = gain_monitor.run_council(args.org, snap, args.lpa, discover=discover, acquire=acquisition.acquire,
-                                       read_artifact=acquisition.read_acquisition_artifact)
+    live = dict(discover=discover, acquire=acquisition.acquire, read_artifact=acquisition.read_acquisition_artifact)
+    if args.save:
+        from backend import core, monitor
+        core.init()
+        path = Path(args.register)
+        monitor.import_register(args.org, path.read_bytes(), path.name)
+        summary = monitor.run_check(args.org, args.lpa, **live)
+    else:
+        summary = gain_monitor.run_council(args.org, snap, args.lpa, **live)
     if args.json:
         Path(args.json).write_text(json.dumps(summary, indent=2, default=str))
     out = Path(args.out or f"gain-sites-{args.lpa.lower().replace(' ', '-')}.html")

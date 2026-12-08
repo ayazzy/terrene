@@ -108,6 +108,40 @@ def season_stats(red, nir, scl, area, calibration=None, config=DEFAULT_CONFIG):
             dataset.close(); memory.close()
 
 
+def true_colour_png(blue, green, red, area, size=256):
+    """A true-colour PNG of one capture window with the checked area outlined.
+
+    Reflectance 0 to 0.3 is stretched to 0 to 255; nodata stays black. This is a
+    picture for people, not a measurement.
+    """
+    from rasterio.features import rasterize
+    from shapely.geometry import shape as as_shape
+    bands, profile = [], None
+    for content in (red, green, blue):
+        memory, dataset = _open(content)
+        try:
+            data = dataset.read(1).astype('float64')
+            profile = profile or (dataset.transform, dataset.crs.to_epsg(), data.shape)
+        finally:
+            dataset.close(); memory.close()
+        reflectance = data * 0.0001 - 0.1
+        bands.append(np.where(data == 0, 0, np.clip(reflectance / 0.3 * 255, 0, 255)))
+    affine, epsg, shape_ = profile
+    polygon = transform(Transformer.from_crs(4326, epsg, always_xy=True).transform, as_shape(area))
+    outline = rasterize([(polygon.boundary.buffer(abs(affine.a) * 0.6), 1)], out_shape=shape_, transform=affine)
+    rgb = np.stack(bands).astype('uint8')
+    rgb[0][outline == 1], rgb[1][outline == 1], rgb[2][outline == 1] = 255, 214, 10
+    scale = max(1, size // max(shape_))
+    if scale > 1:
+        rgb = rgb.repeat(scale, axis=1).repeat(scale, axis=2)
+    import warnings
+    with warnings.catch_warnings(), MemoryFile() as memory:
+        warnings.simplefilter('ignore', rasterio.errors.NotGeoreferencedWarning)
+        with memory.open(driver='PNG', width=rgb.shape[2], height=rgb.shape[1], count=3, dtype='uint8') as out:
+            out.write(rgb)
+        return memory.read()
+
+
 def _usable(stats, config):
     return (stats is not None and stats.get('clear_fraction') is not None
             and stats['clear_fraction'] >= config['min_clear_fraction']
@@ -193,7 +227,7 @@ def latest_season_year(today=None):
     return today.year if today.month >= 10 else today.year - 1
 
 
-def capture_season(org, site, year, *, discover, acquire, read_artifact, config=DEFAULT_CONFIG):
+def capture_season(org, site, year, *, discover, acquire, read_artifact, config=DEFAULT_CONFIG, chip=None):
     """Find the clearest retained capture over the site in one season, or None.
 
     Candidates are tried in order of scene-wide cloud cover, which is only a hint;
@@ -224,8 +258,14 @@ def capture_season(org, site, year, *, discover, acquire, read_artifact, config=
         stats = season_stats(load('red_window'), load('nir_window'), load('scl_window'), area, calibration, config)
         attempt['stats'] = stats
         if _usable(stats, config):
+            image = None
+            if chip is not None:
+                try:
+                    image = chip(true_colour_png(load('blue_window'), load('green_window'), load('red_window'), area))
+                except Exception:
+                    image = None  # A missing picture never changes the check.
             return {'scene_id': candidate['scene_id'], 'observation_time': candidate['observation_time'],
-                    'acquisition_id': attempt['acquisition_id'], 'stats': stats, 'usable': True,
+                    'acquisition_id': attempt['acquisition_id'], 'stats': stats, 'usable': True, 'image': image,
                     'attempts': attempts, 'discovery_complete': found.get('selection_complete')}
     measured = [a for a in attempts if a.get('stats')]
     if not measured:
@@ -237,7 +277,7 @@ def capture_season(org, site, year, *, discover, acquire, read_artifact, config=
             'attempts': attempts, 'discovery_complete': found.get('selection_complete')}
 
 
-def run_council(org, snapshot_data, lpa, *, discover, acquire, read_artifact, today=None, config=DEFAULT_CONFIG):
+def run_council(org, snapshot_data, lpa, *, discover, acquire, read_artifact, today=None, config=DEFAULT_CONFIG, chip=None):
     latest_year = latest_season_year(today)
     results = []
     for site in (s for s in snapshot_data['sites'] if s['lpa'] == lpa):
@@ -248,7 +288,7 @@ def run_council(org, snapshot_data, lpa, *, discover, acquire, read_artifact, to
                            {**check_site(site, None, None, config), 'status': 'cant_tell',
                             'reasons': ['The register gives no registration date to compare from.']})
             continue
-        kwargs = dict(discover=discover, acquire=acquire, read_artifact=read_artifact, config=config)
+        kwargs = dict(discover=discover, acquire=acquire, read_artifact=read_artifact, config=config, chip=chip)
         baseline = capture_season(org, site, year, **kwargs)
         latest = capture_season(org, site, latest_year, **kwargs) if latest_year > year else baseline
         result = check_site(site, baseline, latest, config)

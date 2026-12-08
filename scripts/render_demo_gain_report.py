@@ -54,7 +54,13 @@ def scene(area, ndvi=0.75, bare=0.0, water=0.0, cloud=0.0, seed=0):
     scl = scl10[::2, ::2].copy()
     scl[rng.random(scl.shape) < cloud] = 9
     t10, t20 = from_origin(left, top, 10, 10), from_origin(left, top, 20, 20)
+    green_r = np.where(surface == 2, 0.05, np.where(surface == 1, 0.17, 0.08 + 0.04 * (ndvi - 0.2)))
+    blue_r = np.where(surface == 2, 0.06, np.where(surface == 1, 0.13, 0.04))
+    cloudy = np.repeat(np.repeat(scl == 9, 2, axis=0), 2, axis=1)[:height, :width]
+    for band in (red_r, green_r, blue_r):
+        band[cloudy] = 0.32
     return {'red_window': _tif(to_dn(red_r), t10, 'uint16'), 'nir_window': _tif(to_dn(nir_r), t10, 'uint16'),
+            'green_window': _tif(to_dn(green_r), t10, 'uint16'), 'blue_window': _tif(to_dn(blue_r), t10, 'uint16'),
             'scl_window': _tif(scl, t20, 'uint8')}
 
 
@@ -66,7 +72,8 @@ class FakeSatellite:
 
     def discover(self, area, temporal):
         year = int(temporal['start'][:4])
-        ref = next(r for r, p in self.plans.items() if gain_register.footprint(p['site'])[0].equals_exact(shape(area), 1e-9))
+        centre = shape(area).centroid
+        ref = min(self.plans, key=lambda r: centre.distance(gain_register.footprint(self.plans[r]['site'])[0].centroid))
         candidates = []
         for i, surface in enumerate(self.plans[ref]['seasons'].get(year, [])):
             sid = f'S2B_T31UCU_{year}07{10+i:02d}T110619_L2A'
