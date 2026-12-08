@@ -4,6 +4,7 @@ from sqlalchemy import insert,text
 from shapely import make_valid
 from backend.core import *
 from backend.flood import fetch_flood, COLLECTION_URL, LIMITATIONS as FLOOD_LIMITS, ATTRIBUTION as FLOOD_ATTR, FLOOD_BBOX
+from backend.regions import DEFAULT_REGION, get_region
 from backend.priority_habitats import (
     ATTRIBUTION as PHI_ATTRIBUTION,
     CAPTURE_END_DATE as PHI_CAPTURE_END_DATE,
@@ -43,11 +44,11 @@ SOURCES=[
  ('built_world','OS OpenMap - Local built-world objects',OML_PRODUCT_URL,OML_LIMITATIONS)]
 SOURCES.append(('flood','Flood Map for Planning · Zones 2 & 3 combined',COLLECTION_URL,FLOOD_LIMITS))
 ATTR='© Natural England 2026. Contains Ordnance Survey data © Crown copyright and database right 2026. Open Government Licence v3. Woodland additional attribution is retained in the source metadata snapshot.'
-def fetch(url):
+def fetch(url, bbox=PILOT):
     with httpx.Client(timeout=60,follow_redirects=True) as client:
         metadata=client.get(url,params={'f':'json'});metadata.raise_for_status();meta=metadata.json()
         if 'error' in meta:raise RuntimeError(str(meta['error']))
-        params={'f':'json','where':'1=1','geometry':','.join(map(str,PILOT)),'geometryType':'esriGeometryEnvelope','inSR':4326,'spatialRel':'esriSpatialRelIntersects','returnIdsOnly':'true'}
+        params={'f':'json','where':'1=1','geometry':','.join(map(str,bbox)),'geometryType':'esriGeometryEnvelope','inSR':4326,'spatialRel':'esriSpatialRelIntersects','returnIdsOnly':'true'}
         response=client.get(url+'/query',params=params);response.raise_for_status();ids=response.json()
         if 'error' in ids:raise RuntimeError(str(ids['error']))
         all_ids=ids.get('objectIds')
@@ -76,14 +77,21 @@ def normalize_reference(meta, features):
             f['geometry']=mapping(fixed)
     meta['crc_reference_repairs']=repairs
 
-def run(only=None, openmap_archive=None):
+def run(only=None, openmap_archive=None, region=DEFAULT_REGION):
     init()
+    spec=get_region(region)
+    if only and 'built_world' in only and not spec['openmap_local']:
+        raise ValueError('OS OpenMap Local import is only pinned to the SP tile for the oxford-pilot region; '+region+' needs its own tile acquisition.')
+    pilot_region=region==DEFAULT_REGION
     for key,name,url,limitations in SOURCES:
         if only and key not in only:continue
+        if key=='built_world' and not spec['openmap_local']:
+            print(key,'skipped: no pinned OpenMap Local tile for region',region);continue
         publisher = ('Ordnance Survey' if key == 'built_world' else
                      'Natural England' if key=='priority_habitats' else
                      'Environment Agency' if key=='flood' else 'Natural England')
-        retrieved=now();id=uid();m={'name':name,'publisher':publisher,'url':url,'bbox':FLOOD_BBOX if key=='flood' else PILOT,'limitations':limitations,'attribution':OML_ATTRIBUTION if key=='built_world' else (PHI_ATTRIBUTION if key=='priority_habitats' else (FLOOD_ATTR if key=='flood' else ATTR)),'license':'https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/','licence_text':OML_LICENCE if key=='built_world' else (PHI_LICENCE if key=='priority_habitats' else 'Open Government Licence v3.0'),'synthetic':False}
+        retrieved=now();id=uid();m={'name':name,'publisher':publisher,'url':url,'bbox':spec['flood_bbox'] if key=='flood' else spec['bbox'],'limitations':limitations,'attribution':OML_ATTRIBUTION if key=='built_world' else (PHI_ATTRIBUTION if key=='priority_habitats' else (FLOOD_ATTR if key=='flood' else ATTR)),'license':'https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/','licence_text':OML_LICENCE if key=='built_world' else (PHI_LICENCE if key=='priority_habitats' else 'Open Government Licence v3.0'),'synthetic':False}
+        if not pilot_region:m.update(region=region,region_label=spec['label'],region_description=spec['description'])
         failure_phase='acquisition'
         try:
             source_geometry_crs = 'EPSG:4326'
@@ -113,9 +121,9 @@ def run(only=None, openmap_archive=None):
                 )
                 source_geometry_crs = OML_SOURCE_CRS
             elif key=='flood':
-                source,data=fetch_flood(FLOOD_BBOX)
+                source,data=fetch_flood(spec['flood_bbox'])
                 m.update(zone_counts=source['crc_zone_counts'],download_bytes=source['crc_download_bytes'],catalog_url=source['crc_catalog_url'],import_method='EA OGC Features bounded pagination / CRS84 / v1')
-            else:source,data=fetch(url)
+            else:source,data=fetch(url,spec['bbox'])
             if key=='priority_habitats':
                 schema=validate_phi_service_metadata(source)
                 normalized_properties=[normalize_phi_properties(feature.get('properties') or {}) for feature in data['features']]
@@ -167,5 +175,6 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser(description='Import bounded authoritative CRC reference datasets.')
     parser.add_argument('--only',nargs='+',choices=[s[0] for s in SOURCES])
     parser.add_argument('--openmap-archive', help='Verified local copy of the pinned official SP ZIP')
+    parser.add_argument('--region', default=DEFAULT_REGION, help='Named import region from backend/regions.py (default: oxford-pilot)')
     args=parser.parse_args()
-    run(args.only, openmap_archive=args.openmap_archive)
+    run(args.only, openmap_archive=args.openmap_archive, region=args.region)

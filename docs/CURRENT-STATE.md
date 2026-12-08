@@ -24,6 +24,8 @@ See [Architecture](ARCHITECTURE.md), [Nature Intelligence](NATURE-INTELLIGENCE.m
 
 ## Implemented capabilities
 
+- Import reference overlays for a named region (`oxford-pilot` default, `wensum` for Norfolk) and pin, per source, the region import that covers each boundary. See [named import regions](DATA.md#named-import-regions).
+
 - Select one retained EA DTM capture in the operating map’s Layers panel, search the current view or all retained terrain, show/hide/remove it and intentionally fit its extent. The verified preview includes an elevation legend, attribution, exact provenance and explicit missingness separately from the saved assessment. Desktop and narrow-screen Oxford QA passed. See [terrain map layer](TERRAIN-MAP-LAYER.md) and [terrain preview contract](TERRAIN-PREVIEW-CONTRACT.md).
 
 - The active local development organization now has four fresh Oxford captures: 1 m terrain and surface elevation over a 1 km square enclosing Oxford Station, one 19 June 2025 Sentinel-2 observation, and six daily weather variables for all of 2025 at the centre point. All are discoverable and file-verifiable in Data sources. See [Oxford capture library](OXFORD-CAPTURE-LIBRARY.md).

@@ -389,11 +389,38 @@ def boundary(value):
     return mapping(g)
 
 def latest(c):
+    """Latest dataset attempt per source key and import region.
+
+    Before regions existed every dataset belonged to the Oxfordshire pilot, so a
+    single-region database returns exactly one row per key, as it always has.
+    """
+    from backend.regions import dataset_region
     rows=c.execute(select(datasets).order_by(datasets.c.retrieved.desc())).mappings().all()
     out={}
     for r in rows:
-        if r['key'] not in out: out[r['key']]=dict(r)
+        r=dict(r);slot=(r['key'],dataset_region(r))
+        if slot not in out: out[slot]=r
     return list(out.values())
+
+def datasets_for_boundary(c, geometry):
+    """Pin one dataset per source key for a boundary.
+
+    For each key, choose the newest region whose latest available import fully
+    contains the boundary. When none does, keep the newest attempt for that key
+    so the assessment records the missing coverage explicitly rather than
+    silently omitting the source.
+    """
+    from backend.regions import dataset_covers
+    chosen={}
+    for r in latest(c):
+        key=r['key'];current=chosen.get(key)
+        covers=dataset_covers(r,geometry)
+        if current is None:
+            chosen[key]=(covers,r);continue
+        current_covers,current_row=current
+        if (covers,r['retrieved'])>(current_covers,current_row['retrieved']):
+            chosen[key]=(covers,r)
+    return [r for _,r in chosen.values()]
 
 def store_object(key,content,content_type='application/json'):
     if os.getenv('R2_BUCKET'):

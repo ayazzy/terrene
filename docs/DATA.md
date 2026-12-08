@@ -29,6 +29,18 @@ Run `python -m backend.import_data --only built_world --openmap-archive PATH` to
 
 The successful flood version `f877fc6b-de26-4085-a244-4cbcf1877c2f` contains 440 polygons. 91 invalid reference polygons were normalized with `make_valid`; original geometries and reasons are retained in its metadata. Attribution: © Environment Agency copyright and/or database right 2025. All rights reserved. Open Government Licence v3. The immutable snapshot records counts, page URLs, timestamps, coverage, checksum and import method. Failed attempts and older assessments remain preserved. No flood fixtures are substituted into real runs.
 
+## Named import regions
+
+Reference overlay imports take a named region from `backend/regions.py`. The default, `oxford-pilot`, reproduces the original Oxfordshire extract and Oxford flood corridor exactly, and its metadata is unchanged. `wensum` is a rectangle enclosing the River Wensum catchment in Norfolk; it is an approximate import extent, not the official catchment polygon.
+
+```bash
+.venv/bin/python -m backend.import_data --region wensum --only woodland woodland_revised sssi priority_habitats flood
+```
+
+Region imports record `region`, `region_label` and `region_description` in dataset metadata. OS OpenMap Local remains pinned to the SP tile, so `built_world` is skipped outside `oxford-pilot` and stays explicitly unknown there.
+
+When an assessment is submitted, Terrene pins one dataset per source: the newest import whose recorded extent fully contains the boundary, or, when no region covers it, the newest attempt, which then reports missing coverage as before. `GET /api/sites/{id}/datasets` returns that selection for a site's current boundary. Existing assessments keep their pinned dataset versions.
+
 ## Method and interpretation
 
 - Boundary validation accepts one WGS84 Polygon or MultiPolygon, including one-feature FeatureCollections. Rejects invalid/self-intersecting/empty geometry, unclosed rings, non-2D coordinates, oversized uploads and unsuitable coordinate ranges. No silent snapping, simplification or repair.

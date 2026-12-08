@@ -85,10 +85,15 @@ def edit_site(id:str,data:EditInput,org=Depends(organization)):
 @app.get('/api/datasets')
 def catalog(org=Depends(organization)):
     with engine.connect() as c:return latest(c)
+@app.get('/api/sites/{id}/datasets')
+def site_datasets(id:str,org=Depends(organization)):
+    """Datasets a new assessment of this site's current boundary would pin."""
+    with engine.connect() as c:
+        s=owned(c,sites,id,org);return datasets_for_boundary(c,s['geometry'])
 @app.post('/api/sites/{id}/assessments')
 def submit(id:str,refresh_environment:bool=False,org=Depends(organization)):
     with engine.begin() as c:
-        s=owned(c,sites,id,org);ds=sorted(d['id'] for d in latest(c))
+        s=owned(c,sites,id,org);ds=sorted(d['id'] for d in datasets_for_boundary(c,s['geometry']))
         if not ds:raise HTTPException(409,'No dataset imports registered. Run the import pipeline first.')
         spec=model_spec(refresh_sources=True) if refresh_environment else model_spec()
         dedupe=hashlib.sha256(json.dumps([org,id,s['version'],ds,spec['signature']] + ([uid()] if refresh_environment else [])).encode()).hexdigest()
